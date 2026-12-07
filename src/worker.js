@@ -1,0 +1,279 @@
+// מוכנים: שרת. מבחן דוגמא חינמי, מסלול מלא בתשלום חד-פעמי, סימולציות, תרגול ומעקב התקדמות.
+import { generate, rng } from './gen.js';
+import { ANALOGIES, VOCAB } from './verbal.js';
+
+const enc = new TextEncoder();
+const json = (body, status = 200, headers = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+const fail = (status, code, message, field) => json({ code, message, field }, status);
+const uid = (p) => p + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+
+// הפרקים: מספר השאלות והזמן בסימולציה מלאה
+export const SECS = [
+  { id: 'analog', name: 'אנלוגיות מילוליות', n: 13, min: 8 },
+  { id: 'vocab', name: 'אוצר מילים', n: 13, min: 6 },
+  { id: 'series', name: 'סדרות חשבוניות', n: 20, min: 16 },
+  { id: 'math', name: 'שאלות חשבון', n: 20, min: 25 },
+  { id: 'fig', name: 'סדרות צורניות', n: 20, min: 15 },
+  { id: 'logic', name: 'שאלות היגיון', n: 15, min: 15 },
+  { id: 'tech', name: 'הבנה טכנית', n: 15, min: 12 },
+];
+const SIMS = 3, SAMPLE_PER_SEC = 2;
+const price = (env) => Number(env.PRICE) || 180;
+const accessDays = (env) => Number(env.ACCESS_DAYS) || 90;
+const paymentsReady = (env) => /^https?:\/\/\S+$/.test((env.MAKE_WEBHOOK_URL || '').trim());
+
+function verbalQ(sec, item, r) {
+  const analog = sec === 'analog';
+  const all = r.shuffle([{ v: item[1], ok: true }, ...item[2].map((v) => ({ v }))]);
+  return {
+    sec, q: analog ? 'בחרו את הזוג שהיחס בין שתי מילותיו הוא הדומה ביותר ליחס שבזוג הזה:' : 'מה הפירוש הקרוב ביותר למילה?',
+    big: item[0], opts: all.map((x) => x.v), a: all.findIndex((x) => x.ok),
+    exp: analog ? `היחס: ${item[3]} כך גם ב"${item[1]}".` : `"${item[0]}" פירושה: ${item[1]}.`,
+  };
+}
+// שאלות של פרק: מהמאגר המילולי לפי מיקום קבוע, או מהמחולל לפי זרע
+function sectionQs(sec, n, seed, offset) {
+  if (sec === 'analog' || sec === 'vocab') {
+    const bank = sec === 'analog' ? ANALOGIES : VOCAB, r = rng(seed + ':' + sec);
+    const items = offset == null ? r.shuffle(bank).slice(0, n) : bank.slice(offset, offset + n);
+    return items.map((it) => verbalQ(sec, it, r));
+  }
+  return generate(sec, n, seed);
+}
+const sampleTest = () => SECS.map((s) => ({ id: s.id, name: s.name, qs: sectionQs(s.id, SAMPLE_PER_SEC, 'sample', 0) }));
+const simTest = (n) => SECS.map((s) => ({ id: s.id, name: s.name, min: s.min, qs: sectionQs(s.id, s.n, 'sim' + n, SAMPLE_PER_SEC + (n - 1) * s.n) }));
+
+function cookie(req, name) {
+  const m = (req.headers.get('cookie') || '').match(new RegExp('(?:^|; )' + name + '=([^;]+)'));
+  return m ? m[1] : null;
+}
+const setCookie = (token, maxAge) => `tk=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+async function limited(env, key, max, windowSec) {
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.prepare('DELETE FROM attempts WHERE ts < ?').bind(now - 86400).run();
+  const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM attempts WHERE key = ? AND ts > ?').bind(key, now - windowSec).first();
+  if (r.n >= max) return true;
+  await env.DB.prepare('INSERT INTO attempts (key, ts) VALUES (?, ?)').bind(key, now).run();
+  return false;
+}
+const validEmail = (e) => /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/.test(e);
+function normPhone(v) {
+  let p = String(v || '').replace(/[^\d+]/g, '');
+  if (p.startsWith('+972')) p = '0' + p.slice(4); else if (p.startsWith('972')) p = '0' + p.slice(3);
+  return /^0\d{8,9}$/.test(p) ? p : '';
+}
+// גישה למסלול המלא: לפי העוגייה, ורק להזמנה ששולמה ושלא פג תוקפה
+async function access(req, env) {
+  const token = cookie(req, 'tk');
+  if (!token || !/^[0-9a-f]{40}$/.test(token)) return null;
+  const o = await env.DB.prepare("SELECT id, name, email, status, expires_at, ref_code FROM orders WHERE token_hash = ? AND status IN ('PAID', 'DEMO')").bind(await sha(token)).first();
+  if (!o || !o.expires_at || o.expires_at < new Date().toISOString()) return null;
+  return o;
+}
+const track = (env, name, vid, extra) => env.DB.prepare('INSERT INTO events (name, vid, day, extra, ts) VALUES (?, ?, ?, ?, ?)').bind(name, String(vid || '').slice(0, 40), today(), String(extra || '').slice(0, 60), Date.now()).run().catch(() => {});
+
+async function sendMail(env, to, subject, html) {
+  const key = (env.RESEND_API_KEY || '').trim();
+  if (!key) return { ok: false, error: 'חסר מפתח Resend.' };
+  const from = (env.MAIL_FROM || 'מוכנים <test@clearwise.me>').trim();
+  try {
+    const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject, html, ...(validEmail((env.ADMIN_EMAIL || '').trim()) ? { reply_to: env.ADMIN_EMAIL.trim() } : {}) }) });
+    if (!res.ok) { const t = (await res.text()).slice(0, 300); console.log('mail failed', res.status, t); return { ok: false, error: res.status + ' ' + t }; }
+    return { ok: true };
+  } catch (e) { console.log('mail error', String(e)); return { ok: false, error: String(e) }; }
+}
+const mailShell = (inner) => `<div dir="rtl" style="font-family:Arial,sans-serif;background:#f4f6fb;padding:24px"><div style="max-width:520px;margin:auto;background:#fff;border-radius:16px;padding:28px;color:#1b2440">
+<div style="font-size:22px;font-weight:bold">◎ מוכנים</div>${inner}<p style="color:#6b7391;font-size:13px;margin-top:24px">מוכנים · מבית Clearwise</p></div></div>`;
+
+// פתיחת המסלול אחרי תשלום: יוצרים קישור גישה אישי, קובעים תוקף ושולחים במייל
+async function openAccess(env, ctx, origin, orderId, status, ref) {
+  const o = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
+  if (!o) return null;
+  const token = uid('') + uid(''), exp = new Date(Date.now() + accessDays(env) * 864e5).toISOString();
+  const r = await env.DB.prepare("UPDATE orders SET status = ?, token_hash = ?, provider_ref = ?, paid_at = ?, expires_at = ? WHERE id = ? AND status = 'PENDING'")
+    .bind(status, await sha(token), String(ref || '').slice(0, 80), new Date().toISOString(), exp, orderId).run();
+  if (!r.meta.changes) return null;
+  await env.DB.prepare('UPDATE orders SET link_token = ? WHERE id = ?').bind(token, orderId).run();
+  track(env, 'paid', o.vid, status);
+  const link = origin + '/a/' + token;
+  const mail = sendMail(env, o.email, 'המסלול המלא שלך נפתח', mailShell(`<h2 style="margin:18px 0 8px">התשלום התקבל, המסלול המלא פתוח</h2>
+<p>שלום ${esc(o.name)},</p><p>סכום: ${o.amount} ש"ח · אסמכתה: ${esc(String(ref || o.id))} · תוקף הגישה: ${accessDays(env)} ימים.</p>
+<p><a href="${link}" style="display:inline-block;background:#e4572e;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:bold">כניסה למסלול המלא</a></p>
+<p style="font-size:13px;color:#6b7391">זה קישור אישי. שמרו את המייל הזה כדי לחזור למסלול מכל מכשיר.</p>`));
+  const admin = (env.ADMIN_EMAIL || '').trim();
+  const note = admin ? sendMail(env, admin, 'רכישה חדשה במוכנים', mailShell(`<p>${esc(o.name)} · ${esc(o.email)} · ${esc(o.phone)} · ${o.amount} ש"ח · ${status}</p>`)) : null;
+  if (ctx) ctx.waitUntil(Promise.all([mail, note]));
+  return token;
+}
+
+const routes = {
+  async 'GET /api/config'(req, env) {
+    const me = await access(req, env);
+    return json({ price: price(env), accessDays: accessDays(env), sims: SIMS, demo: !paymentsReady(env), secs: SECS, me: me ? { name: me.name, expires: me.expires_at, ref: me.ref_code } : null });
+  },
+  async 'GET /api/sample'() { return json({ secs: sampleTest() }, 200, { 'cache-control': 'public, max-age=3600' }); },
+  async 'POST /api/event'(req, env, body, ip) {
+    const name = String(body.name || '');
+    if (!['visit', 'sample_start', 'sample_done', 'paywall_view', 'checkout_open', 'share_click', 'ref_open'].includes(name)) return json({ ok: false });
+    if (await limited(env, 'ev:' + ip, 120, 3600)) return json({ ok: true });
+    await track(env, name, body.vid, body.extra);
+    return json({ ok: true });
+  },
+  async 'POST /api/checkout'(req, env, body, ip, me, ctx) {
+    const name = String(body.name || '').trim().slice(0, 60), email = String(body.email || '').trim().toLowerCase(), phone = normPhone(body.phone);
+    if (name.length < 2) return fail(400, 'bad_name', 'חסר שם מלא.', 'name');
+    if (!validEmail(email)) return fail(400, 'bad_email', 'כתובת המייל לא תקינה. לשם נשלח קישור הגישה.', 'email');
+    if (!phone) return fail(400, 'bad_phone', 'מספר הטלפון לא תקין.', 'phone');
+    if (body.terms !== true) return fail(400, 'bad_terms', 'צריך לאשר את התקנון.', 'terms');
+    if (await limited(env, 'pay:' + ip, 10, 3600)) return fail(429, 'rate_limited', 'יותר מדי ניסיונות. נסו שוב בעוד שעה.');
+    const origin = new URL(req.url).origin, id = uid('o'), returnKey = uid('') + uid(''), amount = price(env);
+    await env.DB.prepare('INSERT INTO orders (id, name, email, phone, amount, return_key, vid, ref_by, ref_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, name, email, phone, amount, returnKey, String(body.vid || '').slice(0, 40), String(body.ref || '').slice(0, 12), uid('').slice(0, 8), new Date().toISOString()).run();
+    track(env, 'checkout_open', body.vid);
+    if (!paymentsReady(env)) { // מצב הדגמה: התשלום עדיין לא מחובר, נפתחת גישה בלי חיוב
+      await openAccess(env, ctx, origin, id, 'DEMO', 'demo');
+      return json({ url: origin + '/paid/' + returnKey, demo: true });
+    }
+    let text = '', status = 0;
+    try {
+      const res = await fetch(env.MAKE_WEBHOOK_URL.trim(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+        secret: (env.MAKE_SECRET || '').trim(), orderId: id, tool: 'muchanim', product: 'מוכנים: המסלול המלא להכנה למבחני מיון',
+        amount, currency: 'ILS', fullName: name, phone, email,
+        successUrl: origin + '/paid/' + returnKey, cancelUrl: origin + '/test#pay',
+        notifyUrl: origin + '/api/payments/webhook/' + (env.PAYMENT_HOOK_SECRET || '').trim(),
+      }) });
+      status = res.status; text = await res.text();
+    } catch (e) { console.log('make error', String(e)); }
+    let url = '';
+    try { const x = JSON.parse(text); url = typeof x === 'string' ? x : x.url || x.paymentUrl || x.link || (x.data && x.data.url) || ''; } catch (e) { url = text; }
+    url = String(url || '').trim().replace(/^"+|"+$/g, '');
+    if (!/^https?:\/\/\S+$/.test(url)) {
+      console.log('make no url', status, text.slice(0, 200));
+      const admin = (env.ADMIN_EMAIL || '').trim();
+      if (admin && ctx) ctx.waitUntil(sendMail(env, admin, 'תקלה: דף התשלום לא נפתח במוכנים', mailShell(`<p>הזמנה ${id}, ${esc(email)}. תגובת Make: ${status} ${esc(text.slice(0, 200))}</p>`)));
+      return fail(502, 'pay_failed', 'לא הצלחנו לפתוח את דף התשלום. לא חויבתם. נסו שוב בעוד רגע.');
+    }
+    return json({ url });
+  },
+  async 'POST /api/resume'(req, env, body, ip, me, ctx) {
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!validEmail(email)) return fail(400, 'bad_email', 'כתובת המייל לא תקינה.', 'email');
+    if (await limited(env, 'res:' + ip, 5, 3600)) return fail(429, 'rate_limited', 'יותר מדי ניסיונות. נסו שוב בעוד שעה.');
+    const o = await env.DB.prepare("SELECT name, link_token FROM orders WHERE email = ? AND status IN ('PAID', 'DEMO') AND expires_at > ? ORDER BY paid_at DESC").bind(email, new Date().toISOString()).first();
+    if (o && o.link_token) ctx.waitUntil(sendMail(env, email, 'קישור הכניסה שלך למסלול המלא', mailShell(`<p>שלום ${esc(o.name)},</p><p><a href="${new URL(req.url).origin}/a/${o.link_token}">כניסה למסלול המלא</a></p>`)));
+    return json({ ok: true });
+  },
+  async 'GET /api/me'(req, env, body, ip, me) {
+    const res = await env.DB.prepare('SELECT kind, n, sec, score, total, by_sec, created_at FROM results WHERE order_id = ? ORDER BY created_at DESC LIMIT 60').bind(me.id).all();
+    return json({ name: me.name, expires: me.expires_at, ref: me.ref_code, results: res.results.map((x) => ({ ...x, by_sec: JSON.parse(x.by_sec || '{}') })) });
+  },
+  async 'GET /api/sim'(req, env, body, ip, me) {
+    const n = Number(new URL(req.url).searchParams.get('n'));
+    if (!(n >= 1 && n <= SIMS)) return fail(400, 'bad_n', 'סימולציה לא קיימת.');
+    track(env, 'sim_start', me.id, n);
+    return json({ n, secs: simTest(n) });
+  },
+  async 'GET /api/practice'(req, env, body, ip, me) {
+    const sec = new URL(req.url).searchParams.get('sec'), s = SECS.find((x) => x.id === sec);
+    if (!s) return fail(400, 'bad_sec', 'פרק לא קיים.');
+    return json({ secs: [{ id: s.id, name: s.name, qs: sectionQs(sec, 10, 'p' + crypto.randomUUID()) }] });
+  },
+  async 'POST /api/result'(req, env, body, ip, me) {
+    const kind = body.kind === 'sim' ? 'sim' : 'practice', score = Math.round(Number(body.score)) || 0, total = Math.round(Number(body.total)) || 0;
+    if (total < 1 || total > 200 || score < 0 || score > total) return fail(400, 'bad_result', 'תוצאה לא תקינה.');
+    const by = {};
+    for (const s of SECS) { const v = body.by_sec && body.by_sec[s.id]; if (v && v.total > 0) by[s.id] = { score: Math.round(v.score) || 0, total: Math.round(v.total) || 0 }; }
+    await env.DB.prepare('INSERT INTO results (id, order_id, kind, n, sec, score, total, by_sec, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(uid('r'), me.id, kind, Math.round(Number(body.n)) || 0, String(body.sec || '').slice(0, 10), score, total, JSON.stringify(by), new Date().toISOString()).run();
+    if (kind === 'sim') track(env, 'sim_done', me.id, body.n);
+    return json({ ok: true });
+  },
+  async 'POST /api/logout'() { return json({ ok: true }, 200, { 'set-cookie': setCookie('', 0) }); },
+  async 'POST /api/admin'(req, env, body, ip, me, ctx) {
+    const key = (env.ADMIN_KEY || '').trim();
+    if (await limited(env, 'adm:' + ip, 20, 3600)) return fail(429, 'rate_limited', 'יותר מדי ניסיונות.');
+    if (!key || key.length < 8 || (await sha('k:' + String(body.key || ''))) !== (await sha('k:' + key))) return fail(401, 'unauthorized', 'קוד הניהול שגוי.');
+    const origin = new URL(req.url).origin;
+    if (body.action === 'open' && body.id) { const t = await openAccess(env, ctx, origin, String(body.id), 'PAID', 'manual'); return json({ ok: !!t }); }
+    if (body.action === 'testmail') return json(await sendMail(env, (env.ADMIN_EMAIL || '').trim(), 'מייל בדיקה ממוכנים', mailShell('<p>המיילים עובדים.</p>')));
+    const since = Date.now() - 30 * 864e5;
+    const [ev, orders, sums] = await Promise.all([
+      env.DB.prepare('SELECT name, COUNT(DISTINCT vid) AS people, COUNT(*) AS n FROM events WHERE ts > ? GROUP BY name').bind(since).all(),
+      env.DB.prepare('SELECT id, name, email, phone, amount, status, ref_by, created_at, paid_at, expires_at FROM orders ORDER BY created_at DESC LIMIT 100').all(),
+      env.DB.prepare("SELECT COUNT(*) AS opened, SUM(status = 'PAID') AS paid, SUM(status = 'DEMO') AS demo, COALESCE(SUM(CASE WHEN status = 'PAID' THEN amount END), 0) AS income, SUM(status IN ('PAID','DEMO') AND ref_by != '') AS via_ref FROM orders").first(),
+    ]);
+    return json({ events: ev.results, orders: orders.results, sums, price: price(env), paymentsReady: paymentsReady(env), mailReady: !!(env.RESEND_API_KEY || '').trim() });
+  },
+};
+
+const sameSecret = async (a, b) => !!a && !!b && (await sha('k:' + a)) === (await sha('k:' + String(b).trim()));
+async function paymentWebhook(req, env, url, ctx) {
+  const pathSecret = url.pathname.split('/')[4] || '';
+  const raw = await req.text();
+  let body = {};
+  try { body = JSON.parse(raw); } catch (e) { body = Object.fromEntries(new URLSearchParams(raw)); }
+  const flat = {};
+  (function walk(o, pre) { if (o && typeof o === 'object') for (const k in o) walk(o[k], pre ? pre + '[' + k + ']' : k); else flat[pre] = String(o == null ? '' : o); })(body, '');
+  const pick = (re) => { for (const k in flat) if (re.test(k)) return flat[k]; return ''; };
+  const orderId = pick(/^orderId$/) || pick(/(^|\[)cField1\]?$/) || pick(/customField1\]?$/);
+  const statusCode = pick(/(^|\[)statusCode\]?$/), status = pick(/^status$/) || pick(/^data\[status\]$/);
+  const sum = pick(/(^|\[)sum\]?$/) || pick(/(^|\[)amount\]?$/);
+  const txn = pick(/(^|\[)transactionId\]?$/) || pick(/asmachta\]?$/) || 'grow';
+  const given = pathSecret || req.headers.get('x-cw-secret') || pick(/^secret$/);
+  const okSecret = (await sameSecret(given, env.PAYMENT_HOOK_SECRET)) || (await sameSecret(given, env.MAKE_SECRET));
+  const p = orderId ? await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first() : null;
+  if (!p || !okSecret || (sum && Math.abs(Number(sum) - p.amount) > 0.011)) return json({ ok: false }, 401);
+  const paid = statusCode ? statusCode === '2' : !status || /^(paid|success|approved|ok|1|true|שולם)$/i.test(status);
+  if (!paid) return json({ ok: true, paid: false });
+  await openAccess(env, ctx, url.origin, p.id, 'PAID', txn); // אישור כפול אינו פותח פעמיים: העדכון חל רק על הזמנה ממתינה
+  return json({ ok: true, paid: true });
+}
+const page = (title, text, next, label, wait, headers = {}) => new Response('<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1">' + (wait ? '<meta http-equiv="refresh" content="' + wait + ';url=' + next + '">' : '') + '<title>' + title + '</title></head><body style="font-family:Heebo,system-ui,Arial,sans-serif;background:#f4f6fb;color:#1b2440;display:grid;place-items:center;min-height:100vh;margin:0"><div style="text-align:center;padding:24px;max-width:420px"><h1 style="font-size:26px">' + title + '</h1><p style="font-size:17px;line-height:1.6">' + text + '</p><p><a href="' + next + '" style="color:#e4572e;font-weight:700">' + label + '</a></p></div></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+// חוזרים לכאן מדף התשלום. החזרה עצמה אינה הוכחת תשלום: ממתינים לאישור מחברת הסליקה.
+async function paidPage(env, url) {
+  const key = url.pathname.split('/')[2] || '', n = Math.max(0, Number(url.searchParams.get('n')) || 0);
+  const p = /^[0-9a-f]{40}$/.test(key) ? await env.DB.prepare('SELECT status, link_token FROM orders WHERE return_key = ?').bind(key).first() : null;
+  if (p && (p.status === 'PAID' || p.status === 'DEMO') && p.link_token) return page('התשלום התקבל', 'המסלול המלא נפתח. קישור הגישה נשלח גם למייל.', '/test#home', 'אם הדף לא מתקדם, לחצו כאן', 2, { 'set-cookie': setCookie(p.link_token, 120 * 86400) });
+  if (!p || n >= 12) return page('התשלום עדיין לא אושר', 'אם חויבתם, האישור יגיע תוך כמה דקות וקישור הגישה יישלח למייל. אם לא, אפשר לנסות שוב.', '/test#pay', 'חזרה', 0);
+  return page('מאשרים את התשלום', 'זה לוקח כמה שניות. אין צורך לעשות דבר.', '/paid/' + key + '?n=' + (n + 1), 'אם הדף לא מתקדם, לחצו כאן', 3);
+}
+async function linkPage(env, url) {
+  const token = url.pathname.split('/')[2] || '';
+  const o = /^[0-9a-f]{40}$/.test(token) ? await env.DB.prepare("SELECT expires_at FROM orders WHERE token_hash = ? AND status IN ('PAID', 'DEMO')").bind(await sha(token)).first() : null;
+  if (!o) return page('הקישור לא תקין', 'בדקו שהעתקתם את הקישור במלואו מהמייל.', '/', 'לדף הבית', 0);
+  if (o.expires_at < new Date().toISOString()) return page('תוקף הגישה הסתיים', 'אפשר לרכוש את המסלול מחדש.', '/test#pay', 'למסלול המלא', 0);
+  return page('נכנסים למסלול', 'רגע אחד.', '/test#home', 'כניסה', 1, { 'set-cookie': setCookie(token, 120 * 86400) });
+}
+
+const PUBLIC = new Set(['GET /api/config', 'GET /api/sample', 'POST /api/event', 'POST /api/checkout', 'POST /api/resume', 'POST /api/logout', 'POST /api/admin']);
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    try {
+      if (req.method === 'POST' && url.pathname.startsWith('/api/payments/webhook')) return await paymentWebhook(req, env, url, ctx);
+      if (req.method === 'GET' && url.pathname.startsWith('/paid/')) return await paidPage(env, url);
+      if (req.method === 'GET' && url.pathname.startsWith('/a/')) return await linkPage(env, url);
+    } catch (e) { console.log('page error', (e && e.stack) || e); return fail(500, 'unavailable', 'משהו השתבש.'); }
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    const key = req.method + ' ' + url.pathname, handler = routes[key];
+    if (!handler) return fail(404, 'not_found', 'לא נמצא.');
+    if (req.method === 'POST') {
+      const origin = req.headers.get('origin');
+      if (origin && new URL(origin).host !== url.host) return fail(403, 'forbidden', 'מקור לא מורשה.');
+    }
+    try {
+      let body = {};
+      if (req.method === 'POST') { const t = await req.text(); if (t.length > 20000) return fail(413, 'too_large', 'הבקשה גדולה מדי.'); body = t ? JSON.parse(t) : {}; }
+      const ip = req.headers.get('cf-connecting-ip') || 'local';
+      let me = null;
+      if (!PUBLIC.has(key)) { me = await access(req, env); if (!me) return fail(401, 'no_access', 'התוכן הזה שייך למסלול המלא.'); }
+      return await handler(req, env, body, ip, me, ctx);
+    } catch (e) { console.log('api error', key, (e && e.stack) || e); return fail(500, 'unavailable', 'משהו השתבש. נסו שוב בעוד רגע.'); }
+  },
+};

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ניהול | מוכנים</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1b2440">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top"><div class="narrow">
+  <a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" fill="none" stroke="#1b2440" stroke-width="3"/><circle cx="16" cy="16" r="4.5" fill="#e4572e"/></svg>מוכנים</a>
+  <a class="btn small dark" href="/test">מבחן דוגמא בחינם</a>
+</div></header>
+<main class="app"><div class="narrow stack" id="adm">
+<h1>מסך ניהול</h1>
+<form id="kf" class="card"><label>קוד ניהול<input type="password" name="key" autocomplete="current-password"></label><div class="err" id="ke" hidden></div><button class="btn dark block">כניסה</button></form>
+<div id="out" class="stack"></div>
+</div></main>
+<script>
+(function () {
+  var key = '', out = document.getElementById('out'), NAMES = { visit: 'כניסה לדף הבית', ref_open: 'הגיעו מקישור ששותף', sample_start: 'התחילו מבחן דוגמא', sample_done: 'סיימו מבחן דוגמא', paywall_view: 'ראו את מסך התשלום', checkout_open: 'מילאו פרטים ועברו לתשלום', paid: 'שילמו', sim_start: 'התחילו סימולציה', sim_done: 'סיימו סימולציה', share_click: 'לחצו על שיתוף' };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+  function call(extra) { return fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ key: key }, extra || {})) }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.message || 'שגיאה'); return j; }); }); }
+  function load() {
+    call().then(function (d) {
+      document.getElementById('kf').hidden = true;
+      var by = {}; d.events.forEach(function (e) { by[e.name] = e; });
+      var h = '<div class="card"><h2>מצב החיבורים</h2><p>תשלומים: <b>' + (d.paymentsReady ? 'מחוברים' : 'מצב הדגמה, אין חיוב') + '</b> · מיילים: <b>' + (d.mailReady ? 'מחוברים' : 'לא מחוברים') + '</b> <button class="btn small ghost" id="tm">מייל בדיקה</button></p>' +
+        '<p>הזמנות שנפתחו: <b>' + d.sums.opened + '</b> · שולמו: <b>' + (d.sums.paid || 0) + '</b> · הדגמה: <b>' + (d.sums.demo || 0) + '</b> · הכנסה: <b>' + d.sums.income + ' ש"ח</b> · רוכשים שהגיעו משיתוף: <b>' + (d.sums.via_ref || 0) + '</b></p></div>';
+      h += '<div class="card"><h2>המסלול לתשלום, 30 הימים האחרונים</h2><table class="adm"><tr><th>שלב</th><th>אנשים</th><th>פעמים</th></tr>';
+      Object.keys(NAMES).forEach(function (k) { var e = by[k] || { people: 0, n: 0 }; h += '<tr><td>' + NAMES[k] + '</td><td>' + e.people + '</td><td>' + e.n + '</td></tr>'; });
+      h += '</table></div><div class="card"><h2>הזמנות</h2><div style="overflow-x:auto"><table class="adm"><tr><th>תאריך</th><th>שם</th><th>מייל</th><th>טלפון</th><th>סכום</th><th>מצב</th><th></th></tr>';
+      d.orders.forEach(function (o) { h += '<tr><td>' + esc((o.created_at || '').slice(0, 16).replace('T', ' ')) + '</td><td>' + esc(o.name) + '</td><td dir="ltr">' + esc(o.email) + '</td><td dir="ltr">' + esc(o.phone) + '</td><td>' + o.amount + '</td><td>' + ({ PAID: 'שולם', DEMO: 'הדגמה', PENDING: 'ממתין' }[o.status] || o.status) + '</td><td>' + (o.status === 'PENDING' ? '<button class="btn small ghost" data-open="' + esc(o.id) + '">פתיחה ידנית</button>' : '') + '</td></tr>'; });
+      out.innerHTML = h + '</table></div><p class="muted" style="font-size:14px">פתיחה ידנית: רק אחרי שווידאתם בחשבון Grow שהתשלום התקבל.</p></div>';
+    }).catch(function (e) { var k = document.getElementById('ke'); k.textContent = e.message; k.hidden = false; });
+  }
+  document.getElementById('kf').addEventListener('submit', function (e) { e.preventDefault(); key = e.target.elements.key.value; load(); });
+  out.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-open]'); if (b) { b.disabled = true; call({ action: 'open', id: b.dataset.open }).then(load); }
+    if (e.target.id === 'tm') { e.target.disabled = true; call({ action: 'testmail' }).then(function (r) { e.target.textContent = r.ok ? 'נשלח' : 'נכשל: ' + (r.error || ''); }); }
+  });
+})();
+</script>
+</body></html>

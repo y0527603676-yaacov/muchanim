@@ -1,0 +1,10 @@
+{
+  "name": "muchanim",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "html_handling": "auto-trailing-slash", "run_worker_first": ["/api/*", "/paid/*", "/a/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "muchanim", "database_id": "ea5b5ac0-1808-43e1-9777-c4a40a281ec2" }],
+  "routes": [{ "pattern": "muchanim.clearwise.me", "custom_domain": true }],
+  "vars": { "PRICE": "180", "ACCESS_DAYS": "90" },
+  "observability": { "enabled": true }
+}

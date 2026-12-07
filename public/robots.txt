@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /paid/
+Disallow: /a/
+Disallow: /admin
+
+Sitemap: https://muchanim.clearwise.me/sitemap.xml

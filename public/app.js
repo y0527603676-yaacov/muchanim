@@ -1,0 +1,271 @@
+// מוכנים: מבחן הדוגמא, המסלול המלא, תוצאות ותשלום. עמוד אחד, עם היסטוריה תקינה לכפתור "אחורה".
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var app = $('#app'), cfg = null, me = null, run = null, lastResult = null, payErr = null;
+  var KEYS = ['א', 'ב', 'ג', 'ד'];
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  var vid = store.get('vid');
+  if (!vid) { vid = (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + String(Math.random()).slice(2)).replace(/-/g, '').slice(0, 20); store.set('vid', vid); }
+  function api(path, body) {
+    return fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.message || 'משהו השתבש. נסו שוב.'); e.code = j.code; e.field = j.field; e.status = r.status; throw e; } return j; });
+    });
+  }
+  function ev(name, extra) { api('/api/event', { name: name, vid: vid, extra: extra || '' }).catch(function () {}); }
+
+  // ---- היסטוריה: כל מסך שנפתח מעל מסך הבסיס הוא צעד אחד. "אחורה" סוגר רק את המסך העליון. ----
+  var navStack = [], navIgnore = 0, S = ['base'];
+  function navOpen(n, f) { if (navStack.some(function (x) { return x.n === n; })) return; navStack.push({ n: n, f: f }); try { history.pushState({ am: navStack.length }, ''); } catch (e) {} }
+  function navDrop(n) { for (var i = navStack.length - 1; i >= 0; i--) { if (navStack[i].n === n) { var top = i === navStack.length - 1; navStack.splice(i, 1); if (top) { navIgnore++; try { history.back(); } catch (e) { navIgnore--; } } return true; } } return false; }
+  window.addEventListener('popstate', function () { if (navIgnore > 0) { navIgnore--; return; } var l = navStack.pop(); if (l) l.f(); });
+  function open(name) {
+    if (S.indexOf(name) > -1) { while (S[S.length - 1] !== name) { var t = S.pop(); navDrop(t); } render(); return; }
+    S.push(name); navOpen(name, function () { S.pop(); render(); }); render();
+  }
+  function close(name) { if (S[S.length - 1] !== name) return; S.pop(); navDrop(name); render(); }
+  function swap(name) { var old = S[S.length - 1]; S[S.length - 1] = name; for (var i = 0; i < navStack.length; i++) if (navStack[i].n === old) navStack[i].n = name; render(); }
+  var top = function () { return S[S.length - 1]; };
+
+  // ---- ציור ----
+  var timerId = null;
+  function render() {
+    clearInterval(timerId);
+    var t = top(), html = t === 'run' ? vRun() : t === 'result' ? vResult() : t === 'pay' ? vPay() : t === 'resume' ? vResume() : me ? vHome() : vIntro();
+    app.innerHTML = '<div class="fade stack">' + html + '</div>';
+    $('#topRight').innerHTML = me ? '<span class="tag">המסלול המלא</span>' : (t === 'base' ? '<button class="link" data-act="resume">כבר רכשתי</button>' : '');
+    window.scrollTo(0, 0);
+    if (t === 'run' && run && run.deadline) tick();
+    if (t === 'pay') ev('paywall_view');
+  }
+  function ring(pct) {
+    var c = 2 * Math.PI * 60, off = c * (1 - pct / 100);
+    return '<svg class="ring" viewBox="0 0 150 150" role="img" aria-label="' + pct + ' אחוז"><circle cx="75" cy="75" r="60" fill="none" stroke="#d9deec" stroke-width="12"/><circle cx="75" cy="75" r="60" fill="none" stroke="#e4572e" stroke-width="12" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" transform="rotate(-90 75 75)"/><text x="75" y="86" text-anchor="middle" font-size="34" font-weight="900" fill="#1b2440" font-family="Heebo,Arial">' + pct + '%</text></svg>';
+  }
+  function vIntro() {
+    var cont = run && !run.done && run.kind === 'sample';
+    return '<span class="tag">מבחן דוגמא · חינם</span><h1>14 שאלות, שתיים מכל סוג</h1>' +
+      '<p>בסוף תקבלו ציון לכל סוג שאלות, ופתרון מוסבר לכל שאלה. אין צורך בהרשמה.</p>' +
+      '<ul class="check"><li>ארבע תשובות לכל שאלה, רק אחת נכונה</li><li>בלי מחשבון. כדאי להכין דף ועט</li><li>במבחן הדוגמא אין שעון. בסימולציות המלאות יש שעון לכל פרק</li></ul>' +
+      '<button class="btn block" data-act="startSample">' + (cont ? 'ממשיכים מהמקום שעצרתם' : 'מתחילים') + '</button>' +
+      (lastResult && lastResult.kind === 'sample' ? '<button class="btn ghost block" data-act="showResult">לתוצאות המבחן שעשיתי</button>' : '');
+  }
+  function qHtml(q, sel, reveal) {
+    var figs = !!q.optFigs, h = '<div class="qtext">' + esc(q.q) + '</div>';
+    if (q.big) h += '<div class="qbig' + (q.sec === 'series' ? ' ltr' : '') + '">' + esc(q.big) + '</div>';
+    if (q.fig) h += q.fig;
+    h += '<div class="opts' + (figs ? ' figs' : '') + '">';
+    for (var i = 0; i < 4; i++) {
+      var cls = 'opt' + (reveal ? (i === q.a ? ' right' : i === sel ? ' wrong' : '') : i === sel ? ' sel' : '');
+      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '"><span class="k">' + KEYS[i] + '</span>' + (figs ? q.optFigs[i] : '<span' + (q.sec === 'series' ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
+    }
+    return h + '</div>';
+  }
+  function vRun() {
+    if (!run) return vIntro();
+    var sec = run.secs[run.si];
+    if (run.kind === 'sim' && !run.started[run.si]) {
+      return '<span class="tag">סימולציה ' + run.n + ' · פרק ' + (run.si + 1) + ' מתוך ' + run.secs.length + '</span><h1>' + esc(sec.name) + '</h1>' +
+        '<p>' + sec.qs.length + ' שאלות · ' + sec.min + ' דקות. כשהזמן נגמר, עוברים לפרק הבא.</p><p class="muted">אפשר לדלג על שאלה ולחזור אליה בתוך הפרק. שאלה שלא נענתה נחשבת טעות, ולכן כדאי לנחש.</p>' +
+        '<button class="btn block" data-act="startSec">מתחילים את הפרק</button>';
+    }
+    var q = sec.qs[run.qi], sel = run.ans[run.si][run.qi], total = 0, before = 0;
+    run.secs.forEach(function (s, i) { total += s.qs.length; if (i < run.si) before += s.qs.length; });
+    var timed = run.kind === 'sim', pos = timed ? run.qi + 1 : before + run.qi + 1, of = timed ? sec.qs.length : total;
+    var reveal = run.kind === 'practice' && run.shown[run.qi];
+    var lastQ = run.qi === sec.qs.length - 1, lastSec = run.si === run.secs.length - 1;
+    var nextLabel = !lastQ ? 'השאלה הבאה' : timed ? (lastSec ? 'סיום הסימולציה' : 'סיום הפרק') : lastSec ? 'סיום וציון' : 'השאלה הבאה';
+    if (run.kind === 'practice' && !reveal) nextLabel = 'בדיקה';
+    return '<div><div class="runhead"><span><b>' + esc(sec.name) + '</b> · שאלה ' + pos + ' מתוך ' + of + '</span>' + (timed ? '<span class="timer" id="timer"></span>' : '') + '</div><div class="bar"><i style="width:' + Math.round((pos / of) * 100) + '%"></i></div></div>' +
+      qHtml(q, sel, reveal) + (reveal ? '<div class="rev" style="border:0;padding:0"><div class="exp"><b>' + (sel === q.a ? 'נכון. ' : 'לא נכון. ') + '</b>' + esc(q.exp) + '</div></div>' : '') +
+      '<div class="runfoot">' + (run.qi > 0 && run.kind !== 'practice' ? '<button class="btn ghost" data-act="prev">הקודמת</button>' : '') + '<button class="btn dark" data-act="next"' + (run.kind === 'practice' && !reveal && sel == null ? ' disabled' : '') + '>' + nextLabel + '</button></div>';
+  }
+  function tick() {
+    var el = $('#timer');
+    function upd() {
+      var left = Math.max(0, Math.round((run.deadline - Date.now()) / 1000));
+      if (el) { el.textContent = Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2); el.className = 'timer' + (left <= 60 ? ' low' : ''); }
+      if (left <= 0) { clearInterval(timerId); endSection(); }
+    }
+    upd(); timerId = setInterval(upd, 500);
+  }
+  function endSection() {
+    run.deadline = 0;
+    if (run.si < run.secs.length - 1) { run.si++; run.qi = 0; render(); } else finish();
+  }
+  function finish() {
+    var by = {}, score = 0, total = 0, items = [];
+    run.secs.forEach(function (s, si) {
+      var ok = 0;
+      s.qs.forEach(function (q, qi) { var a = run.ans[si][qi], good = a === q.a; if (good) ok++; items.push({ q: q, sel: a, good: good, name: s.name }); });
+      by[s.id] = { score: ok, total: s.qs.length, name: s.name }; score += ok; total += s.qs.length;
+    });
+    run.done = true;
+    lastResult = { kind: run.kind, n: run.n, sec: run.sec, by: by, score: score, total: total, items: items, all: run.kind !== 'sim' };
+    if (run.kind === 'sample') { ev('sample_done', score + '/' + total); store.set('sampleScore', score + '/' + total); }
+    else api('/api/result', { kind: run.kind, n: run.n || 0, sec: run.sec || '', score: score, total: total, by_sec: by }).then(loadMe).catch(function () {});
+    swap('result');
+  }
+  function shareText(withScore) {
+    var r = lastResult, url = location.origin + '/?r=' + ((me && me.ref) || vid.slice(0, 8));
+    return (withScore && r ? 'עשיתי מבחן דוגמא לקראת מבחני תיל וקיבלתי ' + r.score + ' מתוך ' + r.total + '. ' : 'מצאתי מבחן דוגמא חינמי לקראת מבחני תיל. ') + '14 שאלות, כמה דקות, עם פתרון מוסבר לכל שאלה:\n' + url;
+  }
+  function shareBox(title, sub, withScore) {
+    return '<div class="card"><h2>' + title + '</h2><p class="muted">' + sub + '</p><a class="btn wa block" data-share="wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText(withScore)) + '">שליחה בוואטסאפ</a>' +
+      '<p style="margin:10px 0 0;text-align:center">' + (withScore ? '<a class="link" data-share="wa-noscore" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText(false)) + '">לשלוח בלי הציון שלי</a> · ' : '') + '<button class="link" data-act="copyLink">העתקת קישור</button></p></div>';
+  }
+  function vResult() {
+    var r = lastResult; if (!r) return vIntro();
+    var pct = Math.round((r.score / r.total) * 100), weak = null, h = '';
+    Object.keys(r.by).forEach(function (k) { var b = r.by[k], p = b.score / b.total; if (!weak || p < weak.p) weak = { p: p, name: b.name, id: k }; });
+    h += '<div class="card score">' + ring(pct) + '<div class="big">' + r.score + ' תשובות נכונות מתוך ' + r.total + '</div><p class="muted" style="margin:4px 0 0">' + (r.kind === 'sample' ? 'מבחן הדוגמא' : r.kind === 'sim' ? 'סימולציה ' + r.n : 'תרגול') + '</p></div>';
+    if (Object.keys(r.by).length > 1) {
+      h += '<div class="card"><h2>לפי סוג שאלות</h2>';
+      Object.keys(r.by).forEach(function (k) { var b = r.by[k]; h += '<div class="secrow"><span>' + esc(b.name) + '</span><div class="bar"><i style="width:' + Math.round((b.score / b.total) * 100) + '%"></i></div><span>' + b.score + '/' + b.total + '</span></div>'; });
+      h += '</div>';
+    }
+    if (r.kind === 'sample' && !me) {
+      h += '<div class="card pay"><span class="tag">המסלול המלא</span><h2 style="margin-top:10px">' + (weak && weak.p < 1 ? 'הכי כדאי לכם לחזק: ' + esc(weak.name) : 'רוצים לבדוק את עצמכם מול שעון?') + '</h2>' +
+        '<ul class="check"><li>3 סימולציות מלאות: 116 שאלות בכל אחת, כ-97 דקות מול שעון</li><li>תרגול בלי הגבלה בכל סוג שאלות, בכל פעם שאלות חדשות</li><li>פתרון מוסבר לכל שאלה, ומעקב התקדמות</li></ul>' +
+        '<div class="price">' + cfg.price + ' ש"ח <small>תשלום אחד · גישה ל-' + cfg.accessDays + ' ימים · בלי חידוש אוטומטי</small></div>' +
+        '<button class="btn block" style="margin-top:14px" data-act="pay">פותחים את המסלול המלא</button></div>';
+      h += shareBox('מתכוננים יחד עם עוד מישהו?', 'שלחו את מבחן הדוגמא לחברים שנבחנים איתכם. תראו לפני השליחה מה נשלח, ותוכלו לערוך.', true);
+    }
+    var list = r.all || r.showAll ? r.items : r.items.filter(function (x) { return !x.good; });
+    h += '<div class="card"><h2>' + (r.all || r.showAll ? 'כל השאלות והפתרונות' : 'השאלות שטעיתם בהן') + '</h2>';
+    if (!list.length) h += '<p class="muted">אין טעויות. כל הכבוד.</p>';
+    list.forEach(function (x) {
+      h += '<div class="rev"><span class="mark ' + (x.good ? 'y' : 'n') + '">' + esc(x.name) + ' · ' + (x.good ? 'נכון' : x.sel == null ? 'לא נענתה' : 'לא נכון') + '</span>' + qHtml(x.q, x.sel, true) + '<div class="exp"><b>ההסבר: </b>' + esc(x.q.exp) + '</div></div>';
+    });
+    if (!r.all && !r.showAll) h += '<button class="btn ghost block" data-act="showAll">להציג גם את התשובות הנכונות</button>';
+    h += '</div>';
+    if (me) h += '<button class="btn dark block" data-act="closeResult">חזרה למסלול</button>';
+    else if (r.kind === 'sample') h += '<button class="btn block" data-act="pay">פותחים את המסלול המלא · ' + cfg.price + ' ש"ח</button>';
+    return h;
+  }
+  function vPay() {
+    var f = payErr || {};
+    return '<button class="link" data-act="closePay">חזרה</button><h1>המסלול המלא</h1>' +
+      '<div class="card pay"><div class="price">' + cfg.price + ' ש"ח <small>תשלום אחד · בלי חידוש אוטומטי</small></div>' +
+      '<ul class="check"><li>3 סימולציות מלאות מול שעון, 116 שאלות בכל אחת</li><li>תרגול בלי הגבלה בכל אחד משבעת סוגי השאלות</li><li>פתרון מוסבר לכל שאלה, ומעקב התקדמות</li><li>גישה ל-' + cfg.accessDays + ' ימים מרגע התשלום, מכל מכשיר</li></ul>' +
+      '<p class="muted" style="margin:0;font-size:15px">לא כלול: שאלון אישיות, מבחן באנגלית וליווי אישי. השאלות מקוריות, ואינן שאלות מהמבחן האמיתי.</p></div>' +
+      (cfg.demo ? '<div class="note"><b>מצב הדגמה:</b> התשלום עדיין לא מחובר. הגישה תיפתח בלי חיוב.</div>' : '') +
+      '<form id="payForm" class="card" novalidate>' +
+      '<label>שם מלא<input type="text" name="name" autocomplete="name" value="' + esc(f.name || '') + '"></label><div class="err" data-err="name" hidden></div>' +
+      '<label>מייל <span class="muted" style="font-weight:400">(לשם נשלח קישור הגישה האישי)</span><input type="email" name="email" autocomplete="email" dir="ltr" value="' + esc(f.email || '') + '"></label><div class="err" data-err="email" hidden></div>' +
+      '<label>טלפון<input type="tel" name="phone" autocomplete="tel" dir="ltr" value="' + esc(f.phone || '') + '"></label><div class="err" data-err="phone" hidden></div>' +
+      '<label class="checkrow"><input type="checkbox" name="terms"><span>קראתי ואני מאשר/ת את <a href="/terms" target="_blank" rel="noopener">התקנון, מדיניות הפרטיות ותנאי הביטול</a></span></label><div class="err" data-err="terms" hidden></div>' +
+      '<div class="err" data-err="general" hidden></div>' +
+      '<button class="btn block" id="payBtn">' + (cfg.demo ? 'פתיחת המסלול (הדגמה)' : 'לתשלום מאובטח · ' + cfg.price + ' ש"ח') + '</button>' +
+      '<p class="muted" style="font-size:14px;margin:12px 0 0;text-align:center">התשלום מתבצע בדף מאובטח של חברת הסליקה Grow. פרטי הכרטיס אינם עוברים דרך האתר.</p></form>';
+  }
+  function vResume() {
+    return '<button class="link" data-act="closeResume">חזרה</button><h1>כבר רכשתם?</h1><p>הקלידו את המייל שאיתו רכשתם, ונשלח אליו שוב את קישור הגישה האישי.</p>' +
+      '<form id="resForm" class="card" novalidate><label>מייל<input type="email" name="email" dir="ltr" autocomplete="email"></label><div class="err" data-err="email" hidden></div><button class="btn dark block">שליחת הקישור</button></form><div id="resMsg"></div>';
+  }
+  function vHome() {
+    var res = me.results || [], h = '', days = Math.max(0, Math.ceil((Date.parse(me.expires) - Date.now()) / 864e5));
+    h += '<h1>שלום ' + esc(me.name.split(' ')[0]) + '</h1><p class="muted">המסלול המלא פתוח לעוד ' + days + ' ימים.</p>';
+    var doneSims = 0; for (var n0 = 1; n0 <= cfg.sims; n0++) if (res.some(function (x) { return x.kind === 'sim' && x.n === n0; })) doneSims++;
+    if (run && !run.done && run.kind === 'sim') h += '<div class="note">סימולציה ' + run.n + ' עדיין פתוחה, והשעון ממשיך לרוץ. <button class="link" data-act="contRun" style="color:inherit;font-weight:700">חזרה לסימולציה</button></div>';
+    h += '<div class="card"><h2>הצעד הבא</h2>' + (doneSims < cfg.sims ? '<p>סימולציה ' + (doneSims + 1) + ' מתוך ' + cfg.sims + '. כדאי לפנות כשעה וחצי רצופות, כמו במבחן.</p><button class="btn block" data-sim="' + (doneSims + 1) + '">מתחילים את סימולציה ' + (doneSims + 1) + '</button>' : '<p>סיימתם את כל הסימולציות. ממשיכים לחזק את הפרקים החלשים בתרגול.</p>') + '</div>';
+    h += '<div><h2>סימולציות מלאות</h2><div class="tiles">';
+    for (var n = 1; n <= cfg.sims; n++) {
+      var best = null; res.forEach(function (x) { if (x.kind === 'sim' && x.n === n && (!best || x.score > best.score)) best = x; });
+      h += '<button class="tile" data-sim="' + n + '"><b>סימולציה ' + n + '</b>' + (best ? '<span class="done">' + Math.round((best.score / best.total) * 100) + '% · ' + best.score + '/' + best.total + '</span>' : '<span>116 שאלות · כ-97 דקות</span>') + '</button>';
+    }
+    h += '</div></div><div><h2>תרגול לפי סוג שאלות</h2><p class="muted" style="margin-bottom:10px">10 שאלות חדשות בכל פעם, עם הסבר מיד אחרי כל תשובה.</p><div class="tiles">';
+    cfg.secs.forEach(function (s) {
+      var ok = 0, tot = 0; res.forEach(function (x) { var b = x.by_sec && x.by_sec[s.id]; if (b) { ok += b.score; tot += b.total; } });
+      h += '<button class="tile" data-prac="' + s.id + '"><b>' + esc(s.name) + '</b><span>' + (tot ? 'עד עכשיו: ' + Math.round((ok / tot) * 100) + '% מתוך ' + tot + ' שאלות' : 'עוד לא תרגלתם') + '</span></button>';
+    });
+    h += '</div></div>';
+    if (res.length) {
+      h += '<div class="card"><h2>ההתקדמות שלכם</h2>';
+      res.slice(0, 8).forEach(function (x) {
+        var nm = x.kind === 'sim' ? 'סימולציה ' + x.n : 'תרגול: ' + ((cfg.secs.filter(function (s) { return s.id === x.sec; })[0] || {}).name || '');
+        h += '<div class="secrow"><span>' + esc(nm) + '</span><div class="bar"><i style="width:' + Math.round((x.score / x.total) * 100) + '%"></i></div><span>' + x.score + '/' + x.total + '</span></div>';
+      });
+      h += '</div>';
+    }
+    h += shareBox('מי עוד נבחן איתכם?', 'שלחו את מבחן הדוגמא החינמי לחברים שמתכוננים לאותו מבחן.', false);
+    return h + '<p style="text-align:center"><button class="link" data-act="logout">יציאה מהמכשיר הזה</button></p>';
+  }
+
+  // ---- פעולות ----
+  function newRun(kind, secs, extra) {
+    run = { kind: kind, secs: secs, si: 0, qi: 0, ans: secs.map(function (s) { return []; }), started: [], shown: [], deadline: 0, done: false };
+    for (var k in extra) run[k] = extra[k];
+  }
+  function loadMe() { return api('/api/me').then(function (m) { me = m; }).catch(function () { me = null; }); }
+  function busy(btn, on) { if (btn) { btn.disabled = on; } }
+  var acts = {
+    startSample: function (btn) {
+      if (run && !run.done && run.kind === 'sample') return open('run');
+      busy(btn, true);
+      api('/api/sample').then(function (d) { newRun('sample', d.secs); ev('sample_start'); open('run'); }).catch(function (e) { busy(btn, false); app.insertAdjacentHTML('beforeend', '<p class="err">' + esc(e.message) + '</p>'); });
+    },
+    startSec: function () { run.started[run.si] = true; run.deadline = Date.now() + run.secs[run.si].min * 60000; render(); },
+    prev: function () { if (run.qi > 0) { run.qi--; render(); } },
+    next: function () {
+      var sec = run.secs[run.si];
+      if (run.kind === 'practice' && !run.shown[run.qi]) { run.shown[run.qi] = true; return render(); }
+      if (run.qi < sec.qs.length - 1) { run.qi++; return render(); }
+      if (run.kind === 'sim') { clearInterval(timerId); return endSection(); }
+      if (run.si < run.secs.length - 1) { run.si++; run.qi = 0; return render(); }
+      finish();
+    },
+    showResult: function () { open('result'); },
+    contRun: function () { open('run'); },
+    showAll: function () { lastResult.showAll = true; render(); },
+    closeResult: function () { close('result'); },
+    pay: function () { payErr = null; open('pay'); },
+    closePay: function () { close('pay'); },
+    resume: function () { open('resume'); },
+    closeResume: function () { close('resume'); },
+    copyLink: function (btn) { var t = location.origin + '/?r=' + ((me && me.ref) || vid.slice(0, 8)); ev('share_click', 'copy'); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { btn.textContent = 'הקישור הועתק'; }).catch(function () { btn.textContent = t; }); },
+    logout: function () { api('/api/logout', {}).then(function () { me = null; run = null; lastResult = null; S = ['base']; render(); }); },
+  };
+  app.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-opt]');
+    if (b && run && top() === 'run') { if (run.kind === 'practice' && run.shown[run.qi]) return; run.ans[run.si][run.qi] = Number(b.dataset.opt); var keep = window.scrollY; render(); window.scrollTo(0, keep); return; }
+    var s = e.target.closest('[data-share]'); if (s) { ev('share_click', s.dataset.share); return; }
+    var sim = e.target.closest('[data-sim]');
+    if (sim) { busy(sim, true); return api('/api/sim?n=' + sim.dataset.sim).then(function (d) { newRun('sim', d.secs, { n: d.n }); open('run'); }).catch(function (er) { busy(sim, false); fail(er); }); }
+    var pr = e.target.closest('[data-prac]');
+    if (pr) { busy(pr, true); return api('/api/practice?sec=' + pr.dataset.prac).then(function (d) { newRun('practice', d.secs, { sec: pr.dataset.prac }); open('run'); }).catch(function (er) { busy(pr, false); fail(er); }); }
+    var a = e.target.closest('[data-act]'); if (a && acts[a.dataset.act]) acts[a.dataset.act](a);
+  });
+  document.addEventListener('click', function (e) { var a = e.target.closest('#topRight [data-act]'); if (a && acts[a.dataset.act]) acts[a.dataset.act](a); });
+  function fail(er) { if (er.status === 401) { me = null; S = ['base']; render(); } else app.insertAdjacentHTML('afterbegin', '<p class="err">' + esc(er.message) + '</p>'); }
+  function fieldErr(form, field, msg) {
+    form.querySelectorAll('[data-err]').forEach(function (x) { x.hidden = true; }); form.querySelectorAll('.badf').forEach(function (x) { x.classList.remove('badf'); });
+    var box = form.querySelector('[data-err="' + (field || 'general') + '"]') || form.querySelector('[data-err="general"]') || form.querySelector('[data-err]');
+    box.textContent = msg; box.hidden = false;
+    var inp = field && form.elements[field]; if (inp) { inp.classList.add('badf'); inp.focus(); }
+  }
+  app.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target, btn = f.querySelector('button');
+    if (f.id === 'payForm') {
+      var d = { name: f.elements.name.value, email: f.elements.email.value, phone: f.elements.phone.value, terms: f.elements.terms.checked, vid: vid, ref: store.get('ref') || '' };
+      payErr = d; busy(btn, true);
+      api('/api/checkout', d).then(function (r) { location.href = r.url; }).catch(function (er) { busy(btn, false); fieldErr(f, er.field, er.message); });
+    } else if (f.id === 'resForm') {
+      busy(btn, true);
+      api('/api/resume', { email: f.elements.email.value }).then(function () { $('#resMsg').innerHTML = '<div class="note">אם יש רכישה פעילה על המייל הזה, שלחנו אליו עכשיו את הקישור. כדאי לבדוק גם בתיבת הספאם.</div>'; busy(btn, false); }).catch(function (er) { busy(btn, false); fieldErr(f, er.field, er.message); });
+    }
+  });
+
+  // ---- פתיחה ----
+  api('/api/config').then(function (c) {
+    cfg = c;
+    return c.me ? loadMe() : null;
+  }).then(function () {
+    render();
+    var h = location.hash;
+    if (h === '#pay' && !me) acts.pay(); else if (h === '#resume' && !me) acts.resume();
+    if (h) try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  }).catch(function () { app.innerHTML = '<p class="err">לא הצלחנו לטעון את הדף. רעננו ונסו שוב.</p>'; });
+})();
