@@ -27,7 +27,7 @@
     var steps = o.earned ? '' : '<ol class="how"><li><b>שולחים</b> את מבחן הדוגמא החינמי לחברות ולחברים שנבחנים איתכם</li><li><b>' + o.need + ' מהם מסיימים</b> את המבחן. זה לוקח להם כמה דקות</li><li><b>המחיר שלכם יורד ב-' + o.off + ' ש"ח</b>, לבד, בלי קוד ובלי לבקש</li></ol>';
     var counter = '<div class="dots" aria-label="' + o.count + ' מתוך ' + o.need + '">' + dots + '</div><p class="cnt">' + (o.earned ? o.need + ' חברים סיימו. ההנחה כבר מחכה לכם בתשלום.' : o.count ? '<b>' + o.count + ' מתוך ' + o.need + ' כבר סיימו.</b> ' + (left === 1 ? 'עוד אחד, וההנחה שלכם.' : 'עוד ' + left + ', וההנחה שלכם.') : 'עוד אף אחד לא סיים. מתחילים?') + '</p>';
     var gift = '<p class="gift">🎁 גם הם מרוויחים: מי שנכנס מהקישור שלכם מקבל ' + o.friendOff + ' ש"ח הנחה.</p>';
-    var btn = '<a class="btn wa block" data-share="wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText(true)) + '">שולחים בוואטסאפ</a>' +
+    var btn = shareBtns(true) +
       '<p style="margin:10px 0 0;text-align:center"><a class="link" data-share="wa-noscore" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText(false)) + '">לשלוח בלי הציון שלי</a> · <button class="link" data-act="copyLink">העתקת הקישור</button></p>';
     return '<div class="card deal">' + head + steps + counter + (o.earned ? '<button class="btn block" data-act="pay">פותחים את המסלול המלא · ' + o.price + ' ש"ח</button><p class="muted" style="margin:14px 0 8px;text-align:center;font-size:15px">רוצים שגם אחרים ייהנו מ-' + o.friendOff + ' ש"ח הנחה?</p>' : gift) + btn + '</div>';
   }
@@ -131,8 +131,13 @@
     var r = lastResult && lastResult.kind === 'sample' ? lastResult : null, url = location.origin + '/?r=' + ((me && me.ref) || myCode), off = (offer && offer.friendOff) || 10;
     return (withScore && r ? 'עשיתי מבחן דוגמא לקראת מבחני תיל וקיבלתי ' + r.score + ' מתוך ' + r.total + ' 🎯\n' : 'מצאתי מבחן דוגמא חינמי לקראת מבחני תיל 🎯\n') + '14 שאלות, כמה דקות, ופתרון מוסבר לכל שאלה. בלי הרשמה.\nמי שנכנס מהקישור שלי מקבל גם ' + off + ' ש"ח הנחה על המסלול המלא:\n' + url;
   }
+  function mailHref(withScore) { return 'mailto:?subject=' + encodeURIComponent('מבחן דוגמא חינמי לקראת מבחני תיל') + '&body=' + encodeURIComponent(shareText(withScore)); }
+  function shareBtns(withScore) {
+    return '<a class="btn wa block" data-share="wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText(withScore)) + '">שולחים בוואטסאפ</a>' +
+      '<a class="btn ghost block" style="margin-top:10px" data-share="mail" href="' + mailHref(withScore) + '">שולחים במייל</a>';
+  }
   function shareBox(title, sub, withScore) {
-    return '<div class="card"><h2>' + title + '</h2><p class="muted">' + sub + '</p><a class="btn wa block" data-share="wa" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText(withScore)) + '">שליחה בוואטסאפ</a>' +
+    return '<div class="card"><h2>' + title + '</h2><p class="muted">' + sub + '</p>' + shareBtns(withScore) +
       '<p style="margin:10px 0 0;text-align:center">' + (withScore ? '<a class="link" data-share="wa-noscore" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(shareText(false)) + '">לשלוח בלי הציון שלי</a> · ' : '') + '<button class="link" data-act="copyLink">העתקת קישור</button></p></div>';
   }
   function vResult() {
