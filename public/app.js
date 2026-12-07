@@ -66,7 +66,7 @@
     return (offer.friend ? '<div class="note gift-note">🎁 הגעתם מקישור של חבר: <b>' + offer.friendOff + ' ש"ח הנחה</b> על המסלול המלא שמורה לכם.</div>' : '') +
       '<span class="tag">מבחן דוגמא · חינם</span><h1>14 שאלות, שתיים מכל סוג</h1>' +
       '<p>בסוף תקבלו ציון לכל סוג שאלות, ופתרון מוסבר לכל שאלה. אין צורך בהרשמה.</p>' +
-      '<ul class="check"><li>ארבע תשובות לכל שאלה, רק אחת נכונה</li><li>בלי מחשבון. כדאי להכין דף ועט</li><li>במבחן הדוגמא אין שעון. בסימולציות המלאות יש שעון לכל פרק</li></ul>' +
+      '<ul class="check"><li>ארבע תשובות לכל שאלה, רק אחת נכונה</li><li>בלי מחשבון. כדאי להכין דף ועט</li><li>רוצים לדעת מיד אם צדקתם? לחצו "בדקו אותי" אחרי שבחרתם תשובה</li><li>במבחן הדוגמא אין שעון. בסימולציות המלאות יש שעון לכל פרק</li></ul>' +
       '<button class="btn block" data-act="startSample">' + (cont ? 'ממשיכים מהמקום שעצרתם' : 'מתחילים') + '</button>' +
       (lastResult && lastResult.kind === 'sample' ? '<button class="btn ghost block" data-act="showResult">לתוצאות המבחן שעשיתי</button>' : '') +
       (done && !cont ? dealBox() + (offer.earned ? '' : '<button class="btn ghost block" data-act="pay">פותחים את המסלול המלא עכשיו · ' + offer.price + ' ש"ח</button>') : '');
@@ -93,13 +93,13 @@
     var q = sec.qs[run.qi], sel = run.ans[run.si][run.qi], total = 0, before = 0;
     run.secs.forEach(function (s, i) { total += s.qs.length; if (i < run.si) before += s.qs.length; });
     var timed = run.kind === 'sim', pos = timed ? run.qi + 1 : before + run.qi + 1, of = timed ? sec.qs.length : total;
-    var reveal = run.kind === 'practice' && run.shown[run.qi];
+    var skey = run.si + '-' + run.qi, reveal = run.kind !== 'sim' && !!run.shown[skey];
     var lastQ = run.qi === sec.qs.length - 1, lastSec = run.si === run.secs.length - 1;
     var nextLabel = !lastQ ? 'השאלה הבאה' : timed ? (lastSec ? 'סיום הסימולציה' : 'סיום הפרק') : lastSec ? 'סיום וציון' : 'השאלה הבאה';
     if (run.kind === 'practice' && !reveal) nextLabel = 'בדיקה';
     return '<div><div class="runhead"><span><b>' + esc(sec.name) + '</b> · שאלה ' + pos + ' מתוך ' + of + '</span>' + (timed ? '<span class="timer" id="timer"></span>' : '') + '</div><div class="bar"><i style="width:' + Math.round((pos / of) * 100) + '%"></i></div></div>' +
       qHtml(q, sel, reveal) + (reveal ? '<div class="rev" style="border:0;padding:0"><div class="exp"><b>' + (sel === q.a ? 'נכון. ' : 'לא נכון. ') + '</b>' + esc(q.exp) + '</div></div>' : '') +
-      '<div class="runfoot">' + (run.qi > 0 && run.kind !== 'practice' ? '<button class="btn ghost" data-act="prev">הקודמת</button>' : '') + '<button class="btn dark" data-act="next"' + (run.kind === 'practice' && !reveal && sel == null ? ' disabled' : '') + '>' + nextLabel + '</button></div>';
+      '<div class="runfoot">' + (run.qi > 0 && run.kind !== 'practice' ? '<button class="btn ghost" data-act="prev">הקודמת</button>' : '') + (run.kind === 'sample' && !reveal ? '<button class="btn ghost" data-act="check"' + (sel == null ? ' disabled' : '') + '>בדקו אותי</button>' : '') + '<button class="btn dark" data-act="next"' + (run.kind === 'practice' && !reveal && sel == null ? ' disabled' : '') + '>' + nextLabel + '</button></div>';
   }
   function tick() {
     var el = $('#timer');
@@ -222,7 +222,7 @@
 
   // ---- פעולות ----
   function newRun(kind, secs, extra) {
-    run = { kind: kind, secs: secs, si: 0, qi: 0, ans: secs.map(function (s) { return []; }), started: [], shown: [], deadline: 0, done: false };
+    run = { kind: kind, secs: secs, si: 0, qi: 0, ans: secs.map(function (s) { return []; }), started: [], shown: {}, deadline: 0, done: false };
     for (var k in extra) run[k] = extra[k];
   }
   function loadMe() { return api('/api/me').then(function (m) { me = m; }).catch(function () { me = null; }); }
@@ -234,10 +234,11 @@
       api('/api/sample').then(function (d) { newRun('sample', d.secs); ev('sample_start'); open('run'); }).catch(function (e) { busy(btn, false); app.insertAdjacentHTML('beforeend', '<p class="err">' + esc(e.message) + '</p>'); });
     },
     startSec: function () { run.started[run.si] = true; run.deadline = Date.now() + run.secs[run.si].min * 60000; render(); },
+    check: function () { if (run.ans[run.si][run.qi] == null) return; if (!run.checked) { run.checked = true; ev('sample_check'); } run.shown[run.si + '-' + run.qi] = true; var y = window.scrollY; render(); window.scrollTo(0, y); },
     prev: function () { if (run.qi > 0) { run.qi--; render(); } },
     next: function () {
       var sec = run.secs[run.si];
-      if (run.kind === 'practice' && !run.shown[run.qi]) { run.shown[run.qi] = true; return render(); }
+      if (run.kind === 'practice' && !run.shown[run.si + '-' + run.qi]) { run.shown[run.si + '-' + run.qi] = true; return render(); }
       if (run.qi < sec.qs.length - 1) { run.qi++; return render(); }
       if (run.kind === 'sim') { clearInterval(timerId); return endSection(); }
       if (run.si < run.secs.length - 1) { run.si++; run.qi = 0; return render(); }
@@ -256,7 +257,7 @@
   };
   app.addEventListener('click', function (e) {
     var b = e.target.closest('[data-opt]');
-    if (b && run && top() === 'run') { if (run.kind === 'practice' && run.shown[run.qi]) return; run.ans[run.si][run.qi] = Number(b.dataset.opt); var keep = window.scrollY; render(); window.scrollTo(0, keep); return; }
+    if (b && run && top() === 'run') { if (run.shown[run.si + '-' + run.qi]) return; run.ans[run.si][run.qi] = Number(b.dataset.opt); var keep = window.scrollY; render(); window.scrollTo(0, keep); return; }
     var s = e.target.closest('[data-share]'); if (s) { ev('share_click', s.dataset.share); return; }
     var sim = e.target.closest('[data-sim]');
     if (sim) { busy(sim, true); return api('/api/sim?n=' + sim.dataset.sim).then(function (d) { newRun('sim', d.secs, { n: d.n }); open('run'); }).catch(function (er) { busy(sim, false); fail(er); }); }
@@ -284,6 +285,14 @@
       api('/api/resume', { email: f.elements.email.value }).then(function () { $('#resMsg').innerHTML = '<div class="note">אם יש רכישה פעילה על המייל הזה, שלחנו אליו עכשיו את הקישור. כדאי לבדוק גם בתיבת הספאם.</div>'; busy(btn, false); }).catch(function (er) { busy(btn, false); fieldErr(f, er.field, er.message); });
     }
   });
+
+  // כפתור השיתוף הקבוע: פותח את תפריט השיתוף של המכשיר, ואם אין כזה, וואטסאפ
+  function shareNow(where) {
+    var text = shareText(false); ev('share_click', where);
+    if (navigator.share) navigator.share({ title: 'מבחן דוגמא חינמי לקראת מבחני תיל', text: text }).catch(function () {});
+    else window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  }
+  $('#shareTop').addEventListener('click', function () { shareNow('top'); });
 
   // ---- פתיחה ----
   api('/api/config').then(function (c) {

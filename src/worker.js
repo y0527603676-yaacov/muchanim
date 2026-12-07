@@ -131,7 +131,7 @@ const routes = {
   async 'GET /api/sample'() { return json({ secs: sampleTest() }, 200, { 'cache-control': 'public, max-age=3600' }); },
   async 'POST /api/event'(req, env, body, ip) {
     const name = String(body.name || '');
-    if (!['visit', 'sample_start', 'sample_done', 'paywall_view', 'checkout_open', 'share_click', 'ref_open'].includes(name)) return json({ ok: false });
+    if (!['visit', 'sample_start', 'sample_check', 'sample_done', 'paywall_view', 'checkout_open', 'share_click', 'ref_open'].includes(name)) return json({ ok: false });
     if (await limited(env, 'ev:' + ip, 120, 3600)) return json({ ok: true });
     await track(env, name, body.vid, body.extra);
     // חבר שסיים מבחן דוגמא דרך קישור אישי נספר פעם אחת לבעל הקישור

@@ -23,7 +23,7 @@
 </div></main>
 <script>
 (function () {
-  var key = '', out = document.getElementById('out'), NAMES = { visit: 'כניסה לדף הבית', ref_open: 'הגיעו מקישור ששותף', sample_start: 'התחילו מבחן דוגמא', sample_done: 'סיימו מבחן דוגמא', paywall_view: 'ראו את מסך התשלום', checkout_open: 'מילאו פרטים ועברו לתשלום', paid: 'שילמו', sim_start: 'התחילו סימולציה', sim_done: 'סיימו סימולציה', share_click: 'לחצו על שיתוף' };
+  var key = '', out = document.getElementById('out'), NAMES = { visit: 'כניסה לדף הבית', ref_open: 'הגיעו מקישור ששותף', sample_start: 'התחילו מבחן דוגמא', sample_check: 'השתמשו בכפתור "בדקו אותי"', sample_done: 'סיימו מבחן דוגמא', paywall_view: 'ראו את מסך התשלום', checkout_open: 'מילאו פרטים ועברו לתשלום', paid: 'שילמו', sim_start: 'התחילו סימולציה', sim_done: 'סיימו סימולציה', share_click: 'לחצו על שיתוף' };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   function call(extra) { return fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ key: key }, extra || {})) }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.message || 'שגיאה'); return j; }); }); }
   function load() {

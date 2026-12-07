@@ -136,6 +136,8 @@ input.badf { border-color: var(--bad); }
 .tile b { display: block; font-size: 17px; }
 .tile span { color: var(--muted); font-size: 14px; }
 .tile .done { color: var(--ok); font-weight: 700; }
+.topacts { display: inline-flex; align-items: center; gap: 8px; }
+.sharebtn svg { flex: none; }
 .tag.ok { background: var(--ok-soft); color: var(--ok); }
 .deal { border: 2px dashed var(--accent); background: #fffaf7; }
 .deal h2 { font-size: 23px; }
