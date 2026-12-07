@@ -15,3 +15,5 @@ CREATE TABLE IF NOT EXISTS events (name TEXT NOT NULL, vid TEXT NOT NULL DEFAULT
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts, name);
 CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS attempts_key ON attempts (key, ts);
+CREATE TABLE IF NOT EXISTS refs (code TEXT NOT NULL, friend_vid TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (code, friend_vid));
+CREATE INDEX IF NOT EXISTS events_done ON events (name, vid);

@@ -12,6 +12,6 @@
 - `schema.sql` מבנה מסד הנתונים (Cloudflare D1)
 - `test/` בדיקות: `node test/gen.test.mjs`, `python3 test/ui.py <token>`
 
-סודות ב-Worker: `ADMIN_KEY`, `ADMIN_EMAIL`, `MAKE_WEBHOOK_URL`, `MAKE_SECRET`, `PAYMENT_HOOK_SECRET`, `RESEND_API_KEY`, ולפי הצורך `MAIL_FROM`.
+סודות ב-Worker: `ADMIN_KEY`, `ADMIN_EMAIL`, `MAKE_WEBHOOK_URL`, `PAYMENT_HOOK_SECRET`, `RESEND_API_KEY`, ולפי הצורך `MAIL_FROM`.
 כל עוד `MAKE_WEBHOOK_URL` חסר, האתר במצב הדגמה: המסלול נפתח בלי חיוב.
 המחיר ומשך הגישה: `PRICE` ו-`ACCESS_DAYS` ב-`wrangler.jsonc`.

@@ -25,6 +25,18 @@ export const SECS = [
 const SIMS = 3, SAMPLE_PER_SEC = 2;
 const price = (env) => Number(env.PRICE) || 180;
 const accessDays = (env) => Number(env.ACCESS_DAYS) || 90;
+const refNeed = (env) => Number(env.REF_NEED) || 3, refOff = (env) => Number(env.REF_OFF) || 30, friendOff = (env) => Number(env.FRIEND_OFF) || 10;
+const isCode = (c) => /^[0-9a-f]{8}$/.test(c);
+// המחיר האישי: הנחה למי ששלושה חברים סיימו מבחן דוגמא דרך הקישור שלו, והנחה למי שהגיע מקישור של חבר
+async function offer(env, vid, ref) {
+  vid = String(vid || ''); ref = String(ref || '');
+  const code = vid.slice(0, 8), base = price(env);
+  let count = 0, friend = false;
+  if (isCode(code)) count = (await env.DB.prepare('SELECT COUNT(*) AS n FROM refs WHERE code = ?').bind(code).first()).n;
+  if (isCode(ref) && ref !== code) friend = !!(await env.DB.prepare("SELECT 1 AS x FROM events WHERE name = 'sample_done' AND vid >= ? AND vid < ? LIMIT 1").bind(ref, ref + 'g').first()) || !!(await env.DB.prepare('SELECT 1 AS x FROM orders WHERE ref_code = ? LIMIT 1').bind(ref).first());
+  const earned = count >= refNeed(env);
+  return { base, price: base - (earned ? refOff(env) : 0) - (friend ? friendOff(env) : 0), count: Math.min(count, refNeed(env)), need: refNeed(env), off: refOff(env), friendOff: friendOff(env), earned, friend };
+}
 const paymentsReady = (env) => /^https?:\/\/\S+$/.test((env.MAKE_WEBHOOK_URL || '').trim());
 
 function verbalQ(sec, item, r) {
@@ -80,7 +92,7 @@ const track = (env, name, vid, extra) => env.DB.prepare('INSERT INTO events (nam
 async function sendMail(env, to, subject, html) {
   const key = (env.RESEND_API_KEY || '').trim();
   if (!key) return { ok: false, error: 'חסר מפתח Resend.' };
-  const from = (env.MAIL_FROM || 'מוכנים <test@clearwise.me>').trim();
+  const from = (env.MAIL_FROM || 'מוכנים <no-reply@clearwise.me>').trim();
   try {
     const res = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject, html, ...(validEmail((env.ADMIN_EMAIL || '').trim()) ? { reply_to: env.ADMIN_EMAIL.trim() } : {}) }) });
     if (!res.ok) { const t = (await res.text()).slice(0, 300); console.log('mail failed', res.status, t); return { ok: false, error: res.status + ' ' + t }; }
@@ -122,7 +134,15 @@ const routes = {
     if (!['visit', 'sample_start', 'sample_done', 'paywall_view', 'checkout_open', 'share_click', 'ref_open'].includes(name)) return json({ ok: false });
     if (await limited(env, 'ev:' + ip, 120, 3600)) return json({ ok: true });
     await track(env, name, body.vid, body.extra);
+    // חבר שסיים מבחן דוגמא דרך קישור אישי נספר פעם אחת לבעל הקישור
+    const ref = String(body.ref || ''), vid = String(body.vid || '');
+    if (name === 'sample_done' && isCode(ref) && vid.length >= 16 && ref !== vid.slice(0, 8) && !(await limited(env, 'ref:' + ip, 10, 86400)))
+      await env.DB.prepare('INSERT OR IGNORE INTO refs (code, friend_vid, ts) VALUES (?, ?, ?)').bind(ref, vid.slice(0, 40), Date.now()).run();
     return json({ ok: true });
+  },
+  async 'GET /api/offer'(req, env) {
+    const q = new URL(req.url).searchParams;
+    return json(await offer(env, q.get('vid'), q.get('ref')));
   },
   async 'POST /api/checkout'(req, env, body, ip, me, ctx) {
     const name = String(body.name || '').trim().slice(0, 60), email = String(body.email || '').trim().toLowerCase(), phone = normPhone(body.phone);
@@ -131,7 +151,7 @@ const routes = {
     if (!phone) return fail(400, 'bad_phone', 'מספר הטלפון לא תקין.', 'phone');
     if (body.terms !== true) return fail(400, 'bad_terms', 'צריך לאשר את התקנון.', 'terms');
     if (await limited(env, 'pay:' + ip, 10, 3600)) return fail(429, 'rate_limited', 'יותר מדי ניסיונות. נסו שוב בעוד שעה.');
-    const origin = new URL(req.url).origin, id = uid('o'), returnKey = uid('') + uid(''), amount = price(env);
+    const origin = new URL(req.url).origin, id = uid('o'), returnKey = uid('') + uid(''), amount = (await offer(env, body.vid, body.ref)).price;
     await env.DB.prepare('INSERT INTO orders (id, name, email, phone, amount, return_key, vid, ref_by, ref_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, name, email, phone, amount, returnKey, String(body.vid || '').slice(0, 40), String(body.ref || '').slice(0, 12), uid('').slice(0, 8), new Date().toISOString()).run();
     track(env, 'checkout_open', body.vid);
@@ -250,7 +270,7 @@ async function linkPage(env, url) {
   return page('נכנסים למסלול', 'רגע אחד.', '/test#home', 'כניסה', 1, { 'set-cookie': setCookie(token, 120 * 86400) });
 }
 
-const PUBLIC = new Set(['GET /api/config', 'GET /api/sample', 'POST /api/event', 'POST /api/checkout', 'POST /api/resume', 'POST /api/logout', 'POST /api/admin']);
+const PUBLIC = new Set(['GET /api/config', 'GET /api/offer', 'GET /api/sample', 'POST /api/event', 'POST /api/checkout', 'POST /api/resume', 'POST /api/logout', 'POST /api/admin']);
 
 export default {
   async fetch(req, env, ctx) {

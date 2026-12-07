@@ -40,6 +40,7 @@
 <main>
 <section class="hero"><div class="wrap">
   <div>
+    <p class="gift" id="friendNote" hidden>🎁 הגעתם מקישור של חבר: <b>10 ש"ח הנחה</b> על המסלול המלא שמורה לכם.</p>
     <span class="tag">הכנה למבחני תיל</span>
     <h1>להגיע למבחן המיון <em>אחרי שכבר פגשתם את כל סוגי השאלות</em></h1>
     <p class="lead">מבחן דוגמא חינמי בשבעת סוגי השאלות של מבחני המיון. בסוף מקבלים ציון, ופתרון מוסבר לכל שאלה.</p>
@@ -95,6 +96,7 @@
       <h3>המסלול המלא</h3>
       <div class="price">180 ש"ח <small>תשלום אחד · גישה ל-90 ימים</small></div>
       <ul><li>3 סימולציות מלאות: 116 שאלות בכל אחת, כ-97 דקות מול שעון</li><li>תרגול בלי הגבלה בכל אחד משבעת הסוגים, בכל פעם שאלות חדשות</li><li>פתרון מוסבר לכל שאלה</li><li>מעקב התקדמות: רואים איפה השתפרתם ומה עוד חלש</li></ul>
+      <p class="gift">🎁 <b>30 ש"ח הנחה:</b> שלחו את מבחן הדוגמא ל-3 חברים. כשהם מסיימים אותו, המחיר שלכם יורד ל-150 ש"ח, לבד.</p>
       <a class="btn block" href="/test">קודם מבחן דוגמא, אחר כך מחליטים</a>
     </div>
   </div>
@@ -127,7 +129,8 @@
   try {
     var q = new URLSearchParams(location.search), r = q.get('r'), ls = localStorage;
     var vid = ls.getItem('vid'); if (!vid) { vid = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)).replace(/-/g, '').slice(0, 20); ls.setItem('vid', vid); }
-    if (r && /^[0-9a-z]{6,12}$/i.test(r) && r !== vid.slice(0, 8)) { if (!ls.getItem('ref')) ls.setItem('ref', r); send('ref_open', r); }
+    if (r && /^[0-9a-f]{8}$/.test(r) && r !== vid.slice(0, 8)) { if (!ls.getItem('ref')) ls.setItem('ref', r); send('ref_open', r); }
+    if (ls.getItem('ref')) fetch('/api/offer?vid=' + vid + '&ref=' + ls.getItem('ref')).then(function (x) { return x.json(); }).then(function (o) { if (o.friend) { var n = document.getElementById('friendNote'); n.querySelector('b').textContent = o.friendOff + ' ש"ח הנחה'; n.hidden = false; } }).catch(function () {});
     if (!sessionStorage.getItem('v')) { sessionStorage.setItem('v', '1'); send('visit'); }
     function send(name, extra) { fetch('/api/event', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name, vid: vid, extra: extra || '' }), keepalive: true }).catch(function () {}); }
   } catch (e) {}

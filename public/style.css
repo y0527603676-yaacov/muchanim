@@ -136,6 +136,18 @@ input.badf { border-color: var(--bad); }
 .tile b { display: block; font-size: 17px; }
 .tile span { color: var(--muted); font-size: 14px; }
 .tile .done { color: var(--ok); font-weight: 700; }
+.tag.ok { background: var(--ok-soft); color: var(--ok); }
+.deal { border: 2px dashed var(--accent); background: #fffaf7; }
+.deal h2 { font-size: 23px; }
+.how { list-style: none; counter-reset: h; padding: 0; margin: 14px 0; }
+.how li { counter-increment: h; position: relative; padding-inline-start: 40px; margin-bottom: 12px; min-height: 30px; }
+.how li::before { content: counter(h); position: absolute; inset-inline-start: 0; top: 0; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 15px; }
+.dots { display: flex; justify-content: center; gap: 12px; margin: 16px 0 6px; }
+.dots i { font-style: normal; width: 46px; height: 46px; border-radius: 50%; border: 2px dashed var(--line); display: grid; place-items: center; font-weight: 800; color: var(--muted); background: #fff; }
+.dots i.on { border: 0; background: var(--ok); color: #fff; font-size: 20px; }
+.cnt { text-align: center; margin: 0 0 14px; }
+.gift { background: var(--soft); border-radius: 12px; padding: 10px 14px; font-size: 15px; }
+.gift-note { background: var(--soft); border-color: #f5c3ae; }
 .fade { animation: fade .22s ease; }
 @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 table.adm { width: 100%; border-collapse: collapse; font-size: 14px; }
