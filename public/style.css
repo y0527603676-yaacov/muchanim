@@ -100,7 +100,7 @@ section.block .sub { color: var(--muted); max-width: 620px; margin-bottom: var(-
 table.dtable { width: 100%; border-collapse: collapse; background: var(--paper); font-size: 15px; border: 1px solid var(--line); }
 table.dtable th, table.dtable td { border: 1px solid var(--line); padding: 8px 4px; text-align: center; font-variant-numeric: tabular-nums; }
 table.dtable th { background: #eef1fa; font-weight: 700; }
-.qpre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 18px; font-weight: 700; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; text-align: center; line-height: 1.9; white-space: pre; overflow-x: auto; }
+.qpre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 17px; font-weight: 700; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; text-align: center; line-height: 1.9; white-space: pre; overflow-x: auto; }
 .qbig.mono { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; font-size: 22px; }
 .qtxt { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 14px 0 4px; font-size: 17px; line-height: 1.75; }
 .opts.two { grid-template-columns: 1fr 1fr; }

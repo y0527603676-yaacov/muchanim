@@ -84,7 +84,7 @@
     h += '<div class="opts' + (figs ? ' figs' : '') + (n === 2 ? ' two' : '') + '"' + (q.en ? ' dir="ltr"' : '') + '>';
     for (var i = 0; i < n; i++) {
       var cls = 'opt' + (reveal ? (i === q.a ? ' right' : i === sel ? ' wrong' : '') : i === sel ? ' sel' : '');
-      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '">' + (n === 2 ? '' : '<span class="k">' + KEYS[i] + '</span>') + (figs ? q.optFigs[i] : '<span' + (ltr ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
+      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '">' + '<span class="k">' + KEYS[i] + '</span>' + (figs ? q.optFigs[i] : '<span' + (ltr ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
     }
     return h + '</div>';
   }

@@ -62,7 +62,34 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 const frWrong = (list, correct) => { const out = []; for (const [a, b] of list) { if (a <= 0 || b <= 0 || a >= b) continue; const g = gcd(a, b), sfr = `${a / g}/${b / g}`; if (sfr !== correct && !out.includes(sfr)) out.push(sfr); } return out; };
 const NAMES_F = ['רותי', 'מיכל', 'שרה', 'נועה', 'תמר', 'יעל', 'אסתר', 'חנה'];
 const NAMES_M = ['דני', 'יוסי', 'אבי', 'משה', 'אורי', 'נתן', 'איתן', 'גדי'];
+// שאלות על טבלה, כמו בפרק הידע הכמותי של מערכת ההדגמה: טבלת מחירים (שתי שאלות על אותה טבלה) וטבלת שנים עם אחוזים
+const VEG = ['עגבנייה', 'מלפפון', 'גזר', 'בצל', 'פלפל', 'קישוא', 'תפוח אדמה', 'חציל'], SHOPS = ['ירק השדה', 'סל טרי', 'גן הירק', 'טעם הגינה'];
+const mathQueue = new WeakMap(), sh = (v) => `${nf(v)} ₪`;
+function priceTable(r) {
+  const items = r.shuffle(VEG).slice(0, 3), even = r.pick([6, 8, 10, 12]), prices = r.shuffle([even, r.pick([4.5, 5.5, 6.5, 7.5, 8.5]), r.pick([5, 7, 9, 11])]);
+  const shop = r.pick(SHOPS), txt = `הטבלה שלפניך מציגה מחירים בחנות הירקות "${shop}":`;
+  const fig = `<table class="dtable"><tr><th>פריט</th><th>מחיר לק"ג</th></tr>${items.map((it, i) => `<tr><td>${it}</td><td>${sh(prices[i])}</td></tr>`).join('')}</table>`;
+  const out = [], name = r.pick(NAMES_F);
+  { const [i, j] = r.shuffle([0, 1, 2]), a = r.pick([1, 2, 3]), b = Number.isInteger(prices[j]) ? r.pick([0.5, 1.5, 2]) : 2, c = a * prices[i] + b * prices[j], hk = (x) => (x === 0.5 ? 'חצי ק"ג' : x === 1 ? 'ק"ג אחד' : `${nf(x)} ק"ג`);
+    const pk = pack(r, c, r.shuffle([c + 1, c - 1, c + 4.5, c - 4.5, a * prices[j] + b * prices[i], prices[i] + prices[j], c + 3]).filter((x) => x > 0), (v) => nf(Number(v)));
+    if (pk) out.push({ sec: 'math', txt, q: `${name} קנתה ${hk(a)} ${items[i]} ו${b === 0.5 ? '' : '-'}${hk(b)} ${items[j]}. כמה שילמה?`, fig, opts: pk.opts.map((v) => sh(Number(v))), a: pk.a, exp: `${nf(a)} × ${nf(prices[i])} = ${nf(a * prices[i])}, ועוד ${nf(b)} × ${nf(prices[j])} = ${nf(b * prices[j])}. יחד: ${sh(c)}.` }); }
+  { const i = prices.indexOf(even), F = [['1/4', 0.25], ['1/2', 0.5], ['3/4', 0.75], ['2/3', 2 / 3], ['1', 1]], ok = r.pick([0, 1, 2]), paid = even * F[ok][1];
+    const o = r.shuffle(F.filter((_, k) => k !== ok)).slice(0, 3).concat([F[ok]]).sort((x, y) => y[1] - x[1]);
+    out.push({ sec: 'math', txt, q: `${r.pick(NAMES_F.filter((x) => x !== name))} שילמה ${sh(paid)} על ${items[i]}. כמה ${items[i]} קנתה?`, fig, opts: o.map((x) => `${x[0]} ק"ג`), a: o.indexOf(F[ok]), exp: `ק"ג ${items[i]} עולה ${sh(even)}. ${nf(paid)} ÷ ${even} = ${F[ok][0]}, כלומר ${F[ok][0]} ק"ג.` }); }
+  return out;
+}
+function yearTable(r) {
+  const y0 = r.int(2012, 2019), ys = [0, 1, 2, 3].map((i) => y0 + i), topic = r.pick([['בית ספר דמיוני', 'מספר התלמידים', 'אחוז המשתתפים בחוג', 'מספר המשתתפים בחוג'], ['ספרייה דמיונית', 'מספר המנויים', 'אחוז המנויים שהם ילדים', 'מספר המנויים שהם ילדים'], ['עיירה דמיונית', 'מספר ימי הגשם', 'אחוז ימי הגשם שבהם ירד גם ברד', 'מספר הימים שבהם ירד ברד']]);
+  const small = topic[1].includes('ימי'), cnt = r.shuffle(small ? [40, 60, 80, 100, 120] : [200, 240, 300, 400, 500, 600]).slice(0, 4), pct = r.shuffle([10, 15, 20, 25, 30, 40]).slice(0, 4), val = cnt.map((c, i) => (c * pct[i]) / 100);
+  const hi = r() < 0.6, best = hi ? Math.max(...val) : Math.min(...val);
+  if (val.filter((v) => v === best).length !== 1 || val.some((v) => v % 1)) return [];
+  // כדי שלא יספיק להסתכל בעמודה אחת
+  const bi = val.indexOf(best); if (cnt[bi] === (hi ? Math.max(...cnt) : Math.min(...cnt)) && pct[bi] === (hi ? Math.max(...pct) : Math.min(...pct))) return [];
+  const fig = `<table class="dtable"><tr><th>שנה</th><th>${topic[1]}</th><th>${topic[2]}</th></tr>${ys.map((y, i) => `<tr><td>${y}</td><td>${cnt[i]}</td><td>${pct[i]}%</td></tr>`).join('')}</table>`;
+  return [{ sec: 'math', txt: `הטבלה הבאה מציגה, עבור ${topic[0]}, את ${topic[1]} ואת ${topic[2]}, בשנים ${ys[0]} עד ${ys[3]}.`, q: `באיזו שנה היה ${topic[3]} ה${hi ? 'גדול' : 'קטן'} ביותר?`, fig, opts: ys.map(String), a: bi, exp: `מחשבים לכל שנה את האחוז מתוך המספר: ${ys.map((y, i) => `${y}: ${pct[i]}% מ-${cnt[i]} הם ${val[i]}`).join('; ')}. ה${hi ? 'גדול' : 'קטן'} ביותר: ${ys[bi]}.` }];
+}
 function mathQ(r) {
+  { let pend = mathQueue.get(r) || []; if (!pend.length && r() < 0.13) pend = r() < 0.6 ? priceTable(r) : yearTable(r); if (pend.length) { const q = pend.shift(); mathQueue.set(r, pend); return q; } }
   const T = [
     () => { const p = r.pick([10, 20, 25, 30, 40, 50, 75]), base = r.pick([80, 120, 160, 200, 240, 360, 400]); const c = (base * p) / 100; return { q: `כמה הם ${p}% מתוך ${base}?`, c, w: [c + 10, c - 10, base - c, c * 2, c / 2, p], exp: `${p}% הם ${p}/100. ${base} × ${p} ÷ 100 = ${nf(c)}.` }; },
     () => { const p = r.pick([10, 20, 25, 30, 40]), base = r.pick([80, 120, 160, 200, 240, 300, 400]); const c = base - (base * p) / 100; return { q: `חולצה עולה ${base} שקלים. במבצע המחיר יורד ב-${p}%. מה המחיר במבצע?`, c, w: [(base * p) / 100, base - p, c + 10, c - 10, base + (base * p) / 100], exp: `ההנחה היא ${nf((base * p) / 100)} שקלים (${p}% מ-${base}). ${base} פחות ${nf((base * p) / 100)} = ${nf(c)}.` }; },
@@ -124,13 +151,49 @@ function logicQ(r) {
     () => { const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי'], st = r.int(0, 1), gap = r.int(1, 2), n = r.shuffle(NAMES_F).slice(0, 2); const d2 = st + gap, d3 = d2 + 1;
       return { q: `${n[0]} עובדת ביום ${days[st]}. ${n[1]} עובדת ${gap === 1 ? 'יום אחד' : 'יומיים'} אחריה. מי שמחליפה את ${n[1]} עובדת יום אחד אחריה. באיזה יום עובדת המחליפה?`, c: days[d3], w: days.filter((_, i) => i !== d3), exp: `${n[0]} ביום ${days[st]}, ${n[1]} ביום ${days[d2]}, והמחליפה יום אחד אחר כך: יום ${days[d3]}.` }; },
   ];
-  T.push(() => queuePuzzle(r), () => queuePuzzle(r), () => liarPuzzle(r), () => liarPuzzle(r), () => cannotPuzzle(r));
+  T.push(() => rowPuzzle(r), () => rowPuzzle(r), () => prefPuzzle(r), () => queuePuzzle(r), () => liarPuzzle(r), () => liarPuzzle(r), () => cannotPuzzle(r));
   for (;;) {
     const pend = logicQueue.get(r) || []; const t = pend.length ? pend.shift() : r.pick(T)(); if (!t) continue;
     const p = t.fixed ? pack(r, t.c, t.w) : pack(r, t.c, r.shuffle(t.w));
     if (!p) continue;
-    return { sec: 'logic', q: t.q, opts: p.opts, a: p.a, exp: t.exp };
+    return { sec: 'logic', txt: t.txt, q: t.q, opts: p.opts, a: p.a, exp: t.exp };
   }
+}
+
+// ארבעה מקומות בשורה ותנאי שכנות, כמו בשאלת ההיגיון הראשונה במערכת ההדגמה. כל הסידורים נבדקים.
+const ROWS = [['במרכז מסחרי יש 4 חנויות סמוכות המסודרות בשורה', 'חנות ה', ['ספרים', 'בגדים', 'נעליים', 'צעצועים', 'פרחים', 'מתנות'], 'איזו חנות נמצאת ליד'], ['על מדף עומדים 4 ספרים בשורה', 'ספר ה', ['שירה', 'בישול', 'טבע', 'היסטוריה', 'מדע'], 'איזה ספר עומד ליד'], ['ברחוב יש 4 בתים סמוכים בשורה', 'הבית ה', ['לבן', 'אדום', 'צהוב', 'כחול', 'ירוק'], 'איזה בית נמצא ליד']];
+function rowPuzzle(r) { for (let i = 0; i < 60; i++) { const q = rowTry(r); if (q) return q; } return null; }
+function rowTry(r) {
+  const [intro, pre, pool, ask] = r.pick(ROWS), it = r.shuffle(pool).slice(0, 4), nm = (i) => pre + it[i], near = (p, a, b) => Math.abs(p.indexOf(a) - p.indexOf(b)) === 1, fem = pre === 'חנות ה';
+  const want = r() < 0.15 ? 0 : 1, pairs = r.shuffle([[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]), cl = [];
+  for (const [a, b] of pairs.slice(0, r.pick([3, 3, 4]))) cl.push({ a, b, yes: cl.length === 0 ? true : r() < 0.35 });
+  const sols = P4.filter((p) => cl.every((c) => near(p, c.a, c.b) === c.yes));
+  const txt = `${intro}. ${cl.map((c) => `${nm(c.a)} ${c.yes ? '' : 'לא '}${fem ? 'נמצאת' : pre === 'ספר ה' ? 'עומד' : 'נמצא'} ליד ${nm(c.b)}`).join('. ')}.`;
+  const x = r.int(0, 3), others = [0, 1, 2, 3].filter((i) => i !== x);
+  if (!sols.length) { if (want) return null; return { txt, q: `${ask} ${nm(x)}?`, c: 'אין פתרון', w: others.map(nm), fixed: true, exp: 'אין סידור של ארבעת המקומות שמקיים את כל התנאים יחד, ולכן אין פתרון.' }; }
+  if (!want) return null;
+  const sets = sols.map((p) => others.filter((o) => near(p, x, o)).join(','));
+  if (new Set(sets).size !== 1 || sets[0].includes(',') || cl.some((c) => c.yes && ((c.a === x && String(c.b) === sets[0]) || (c.b === x && String(c.a) === sets[0])))) return null;
+  const ans = Number(sets[0]), ord = sols[0].map(nm).join(', ');
+  return { txt, q: `${ask} ${nm(x)}?`, c: nm(ans), w: [...r.shuffle(others.filter((o) => o !== ans)).map(nm), 'אין פתרון'], fixed: true, exp: `${sols.length === 2 ? 'הסידור היחיד שמקיים את כל התנאים (או אותו סידור בכיוון ההפוך)' : 'בכל סידור שמקיים את התנאים התשובה זהה. סידור אפשרי אחד'}: ${ord}. לכן ליד ${nm(x)} ${fem ? 'נמצאת' : 'נמצא'} ${nm(ans)}.` };
+}
+// שלוש העדפות ופריט חדש אחד, עם שתי שאלות על אותו קטע: מה נכון, ומה בוודאות אינו נכון
+const PREFS = [
+  { a: 'אוהבת לקרוא', A: ['ביוגרפיות', 'ספרי מסע', 'ספרי מדע'], A1: ['ביוגרפיה', 'ספר מסע', 'ספר מדע'], b: 'קוראת רק ספרים', B: ['באנגלית', 'בצרפתית', 'בספרדית'], c: 'מעדיפה', C: ['סיפורים קצרים', 'ספרי שירה'], C1: ['אוסף של סיפורים קצרים', 'ספר שירה'], ev: 'לספריית בית הספר הגיע משלוח חדש של ספרים', one: 'באחד הספרים', it: 'הספר', long: 'ארוך במיוחד', un: 'מה הייתה שפת הספר' },
+  { a: 'אוהבת', A: ['חוגי ציור', 'חוגי נגינה', 'חוגי התעמלות'], A1: ['חוג ציור', 'חוג נגינה', 'חוג התעמלות'], b: 'משתתפת רק בחוגים שמתקיימים', B: ['בבוקר', 'בערב', 'אחר הצהריים'], c: 'מעדיפה', C: ['הרצאות', 'סדנאות בישול'], C1: ['הרצאה', 'סדנת בישול'], ev: 'במרכז הקהילתי נפתחו כמה פעילויות חדשות', one: 'באחת הפעילויות', it: 'הפעילות', long: 'לקבוצה קטנה במיוחד', un: 'מתי התקיימה הפעילות' },
+  { a: 'אוהבת', A: ['מרקים', 'פשטידות', 'תבשילי קדרה'], A1: ['מרק', 'פשטידה', 'תבשיל קדרה'], b: 'אוכלת רק מאכלים', B: ['חריפים', 'מתוקים', 'חמוצים'], c: 'מעדיפה', C: ['סלטים', 'כריכים'], C1: ['סלט', 'כריך'], ev: 'בחדר האוכל הוגשו כמה מנות חדשות', one: 'באחת המנות', it: 'המנה', long: 'גדולה במיוחד', un: 'מה היה טעם המנה' },
+];
+const FEMW = ['ביוגרפיה', 'פשטידה', 'הרצאה', 'סדנת בישול'];
+function prefPuzzle(r) {
+  const d = r.pick(PREFS), food = d.it === 'המנה', n = r.shuffle(NAMES_F).slice(0, 3), ai = r.int(0, 2), [b1, b2] = r.shuffle(d.B), ci = r.int(0, 1), T1 = d.A1[ai], fem = FEMW.includes(T1);
+  const was = (x) => `${FEMW.includes(x) ? 'זו הייתה' : 'זה היה'} ${x}`, adj = (x, f) => (food ? x.slice(0, -2) + (f ? 'ה' : '') : x); // חריפים -> חריף / חריפה
+  const long = food ? (fem ? 'גדולה במיוחד' : 'גדול במיוחד') : d.it === 'הספר' ? (fem ? 'ארוכה במיוחד' : 'ארוך במיוחד') : 'לקבוצה קטנה במיוחד', itF = d.it !== 'הספר';
+  const txt = `${n[0]} ${d.a} ${d.A[ai]}. ${n[1]} ${d.b} ${b1}, ו${n[2]} ${d.c} ${d.C[ci]}. ${d.ev}. ${n[0]} ו${n[1]} מצאו עניין משותף ${d.one}. ${n[2]}, לעומת זאת, לא התעניינה ${itF ? 'בה' : 'בו'} כלל.`;
+  const full = (b) => `${was(T1)} ${adj(b, fem)}.`;
+  const q1 = { txt, q: 'איזה מהמשפטים הבאים נכון?', c: full(b1), w: [`${was(d.C1[ci])}.`, full(b2), `לא ניתן לדעת ${d.un}.`], fixed: true, exp: `${n[0]} התעניינה, ולכן ${was(T1)}. גם ${n[1]} התעניינה, ולכן ${d.it} ${itF ? 'הייתה' : 'היה'} ${adj(b1, itF)}. מכאן: ${full(b1)}` };
+  const q2 = { txt, q: 'איזה מהמשפטים הבאים בוודאות אינו נכון?', c: full(b2), w: [full(b1), `${was(T1)} ${long}.`, `${n[2]} לא התעניינה ב${d.it.slice(1)}.`], fixed: true, exp: `${n[1]} התעניינה, ולכן ${d.it} ${itF ? 'הייתה' : 'היה'} ${adj(b1, itF)} ולא ${adj(b2, itF)}. המשפטים האחרים נכונים או אפשריים לפי הקטע.` };
+  logicQueue.set(r, [q2]);
+  return q1;
 }
 
 // כל הסידורים האפשריים של n פריטים
@@ -441,9 +504,17 @@ function chartQ(r) { let q = chartQueue.get(r) || []; while (!q.length) q = char
 
 // ---------- מחרוזות: זהות או לא זהות, עם זמן קצוב לכל שאלה ----------
 function strQ(r) {
-  const len = r.int(7, 11), a = Array.from({ length: len }, () => CH[r.int(0, CH.length - 1)]), b = a.slice(), same = r() < 0.5;
-  if (!same) { const j = r.int(0, len - 2); if (r() < 0.5 && b[j] !== b[j + 1]) [b[j], b[j + 1]] = [b[j + 1], b[j]]; else { let c; do c = CH[r.int(0, CH.length - 1)]; while (c === b[j]); b[j] = c; } }
-  return { sec: 'str', q: 'האם שתי המחרוזות זהות?', pre: a.join('') + '\n' + b.join(''), opts: ['זהות', 'לא זהות'], a: same ? 0 : 1, auto: 7, ltr: false, exp: same ? 'שתי המחרוזות זהות תו אחר תו.' : 'המחרוזות אינן זהות: תו אחד הוחלף, או ששני תווים סמוכים החליפו מקום.' };
+  let a, b, same = r() < 0.5, exp;
+  if (r() < 0.35) { // רצף של תו אחד שחוזר, כמו בדוגמה שבמערכת ההדגמה: ההבדל הוא באורך הרצף
+    const c = CH[r.int(0, CH.length - 1)], k = r.int(6, 9), tail = CH[r.int(0, CH.length - 1)], lead = r() < 0.5;
+    const mk = (n) => (lead ? tail + c.repeat(n) : c.repeat(n) + tail);
+    a = mk(k); b = same ? a : mk(k + (r() < 0.5 ? 1 : -1)); exp = 'המחרוזות אינן זהות: באחת מהן התו החוזר מופיע פעם אחת יותר.';
+  } else {
+    const len = r.int(7, 10), x = Array.from({ length: len }, () => CH[r.int(0, CH.length - 1)]), y = x.slice();
+    if (!same) { const j = r.int(0, len - 2); if (r() < 0.5 && y[j] !== y[j + 1]) [y[j], y[j + 1]] = [y[j + 1], y[j]]; else { let c; do c = CH[r.int(0, CH.length - 1)]; while (c === y[j]); y[j] = c; } }
+    a = x.join(''); b = y.join(''); exp = 'המחרוזות אינן זהות: תו אחד הוחלף, או ששני תווים סמוכים החליפו מקום.';
+  }
+  return { sec: 'str', q: 'האם המחרוזות זהות?', pre: a + '    ' + b, opts: ['זהות', 'לא זהות'], a: same ? 0 : 1, auto: 7, ltr: false, exp: same ? 'שתי המחרוזות זהות תו אחר תו.' : exp };
 }
 
 const GEN = { series: seriesQ, math: mathQ, fig: figMixQ, logic: logicQ, tech: techQ, speed: speedQ, chart: chartQ, str: strQ };
@@ -452,7 +523,7 @@ export function generate(sec, n, seed) {
   const r = rng(seed + ':' + sec), out = [], seen = new Set();
   let guard = 0;
   while (out.length < n && guard++ < n * 60) {
-    const q = GEN[sec](r), k = q.q + '|' + (q.big || '') + '|' + (q.pre || '') + '|' + (q.fig || '');
+    const q = GEN[sec](r), k = (q.txt || '') + '|' + q.q + '|' + (q.big || '') + '|' + (q.pre || '') + '|' + (q.fig || '');
     if (seen.has(k)) continue;
     seen.add(k); out.push(q);
   }
