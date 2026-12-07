@@ -110,10 +110,10 @@ table.dtable th { background: #eef1fa; font-weight: 700; }
 .fignote { text-align: center; font-size: 13px; color: var(--muted); }
 svg.tech { display: block; width: 100%; max-width: 360px; height: auto; margin: 12px auto; }
 .opts { display: grid; gap: 10px; margin-top: 16px; }
-.opts.figs { grid-template-columns: repeat(4, 1fr); }
+.opts.figs { grid-template-columns: repeat(2, 1fr); max-width: 300px; margin-inline: auto; }
 .opt { display: flex; align-items: center; gap: 12px; text-align: start; width: 100%; background: var(--paper); border: 1.5px solid var(--line); border-radius: 14px; padding: 13px 16px; min-height: 54px; font-size: 17px; font-weight: 500; transition: border-color .12s, background .12s; }
 .opts.figs .opt { flex-direction: column; gap: 6px; padding: 10px 4px; }
-.opts.figs .opt svg { width: 100%; max-width: 72px; height: auto; }
+.opts.figs .opt svg { width: 100%; max-width: 96px; height: auto; }
 .opt .k { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--bg); font-weight: 700; font-size: 14px; }
 .opt:hover { border-color: var(--ink); }
 .opt.sel { border-color: var(--ink); background: #eef1fa; }

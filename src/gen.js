@@ -48,12 +48,12 @@ function seriesQ(r) {
     if (all.some((v) => v < 0 || v > 1500)) continue;
     // במבחן חסרים שני מספרים בסדרה: לפעמים בסופה, ולפעמים באמצעה או בתחילתה
     let i1 = n, i2 = n + 1;
-    if (r() < 0.5) { i1 = r.int(0, n); i2 = r.int(i1 + 1, n + 1); }
+    if (r() < 0.15) { i1 = r.int(1, n); i2 = r.int(i1 + 1, n + 1); }
     const x = all[i1], y = all[i2], d = Math.abs(all[1] - all[0]) || 1;
     const wrongs = r.shuffle([[x + 1, y], [x, y + 1], [x - 1, y], [x, y - 1], [x + 1, y + 1], [x - 1, y - 1], [x + d, y + d], [x + 2, y + 2], [x - 2, y], [x, y + 2], [y, x]]).filter((p) => p[0] >= 0 && p[1] >= 0);
     const p = pack(r, [x, y], wrongs, (v) => v.join(','));
     if (!p) continue;
-    return { sec: 'series', q: 'בסדרה חסרים שני מספרים. אילו מספרים משלימים אותה, לפי הסדר?', big: all.map((v, i) => (i === i1 || i === i2 ? '?' : v)).join('   '), opts: p.opts.map((v) => v[0] + ' , ' + v[1]), a: p.a, exp: `${k.exp} הסדרה המלאה: ${all.join(', ')}. לכן המספרים החסרים הם ${x} ו-${y}.` };
+    return { sec: 'series', q: 'מהם שני המספרים המשלימים את הסדרה?', big: all.map((v, i) => (i === i1 || i === i2 ? '__' : v)).join(', '), opts: p.opts.map((v) => v[0] + ' , ' + v[1]), a: p.a, exp: `${k.exp} הסדרה המלאה: ${all.join(', ')}. לכן המספרים החסרים הם ${x} ו-${y}.` };
   }
 }
 
@@ -313,7 +313,7 @@ function matrixQ(r) {
   if (!p) return null;
   let grid = '';
   for (let row = 0; row < 3; row++) for (let col = 0; col < 3; col++) grid += row === 2 && col === 2 ? QM(84) : shapeSvg(cell(row, col));
-  return { sec: 'fig', q: 'איזו צורה משלימה את הטבלה?', fig: `<div class="figgrid" dir="ltr">${grid}</div>`, opts: ['א', 'ב', 'ג', 'ד'], optFigs: p.opts.map((x) => shapeSvg(x, 72)), a: p.a, exp: `בכל שורה, משמאל לימין, משתנה ${AT[ra]}. בכל טור, מלמעלה למטה, משתנה ${AT[ca]}. הצורה החסרה ממשיכה את שני השינויים יחד.` };
+  return { sec: 'fig', q: 'איזו צורה משלימה את הטבלה?', fig: `<div class="figgrid" dir="ltr">${grid}</div>`, opts: ['א', 'ב', 'ג', 'ד'], optFigs: p.opts.map((x) => shapeSvg(x, 96)), a: p.a, exp: `בכל שורה, משמאל לימין, משתנה ${AT[ra]}. בכל טור, מלמעלה למטה, משתנה ${AT[ca]}. הצורה החסרה ממשיכה את שני השינויים יחד.` };
 }
 // אנלוגיה צורנית: אותו שינוי שהפך את הצורה הראשונה לשנייה חל גם על השלישית
 function figAnalogyQ(r) {
@@ -326,8 +326,51 @@ function figAnalogyQ(r) {
   const parts = attrs.map((a) => a === 'rot' ? `הנקודה הכתומה זזה ${(rs > 4 ? 8 - rs : rs) * 45} מעלות ${rs > 4 ? 'נגד' : 'עם'} כיוון השעון` : a === 'fill' ? 'המילוי מתחלף לבא בתור (לבן, כהה, אפור)' : a === 'dots' ? 'נוספת נקודה שחורה אחת' : 'נוספת צלע אחת');
   return { sec: 'fig', q: 'הצורה הראשונה הפכה לשנייה. איזו צורה מתקבלת כשאותו שינוי חל על הצורה השלישית?', fig: `<div class="figrow" dir="ltr">${shapeSvg(A)}${ARROW}${shapeSvg(tr(A))}</div><div class="figrow" dir="ltr">${shapeSvg(C)}${ARROW}${QMARK}</div>`, opts: ['א', 'ב', 'ג', 'ד'], optFigs: p.opts.map((x) => shapeSvg(x, 72)), a: p.a, exp: `השינוי בין הצורה הראשונה לשנייה: ${parts.join(', ו')}. אותו שינוי בדיוק חל על הצורה השלישית.` };
 }
+const cellBox = (inner, size = 84) => `<svg viewBox="0 0 84 84" width="${size}" height="${size}" role="img" aria-label="צורה"><rect x="1" y="1" width="82" height="82" rx="8" fill="#fff" stroke="#d5daea"/>${inner}</svg>`;
+const ST = `fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"`;
+function finishMatrix(r, cells, miss, correctSvg, wrongSvgs, exp) {
+  const p = pack(r, correctSvg, wrongSvgs);
+  if (!p) return null;
+  let grid = ''; cells.forEach((c, i) => (grid += i === miss ? QM(84) : c));
+  return { sec: 'fig', q: 'מהו החלק החסר?', fig: `<div class="figgrid" dir="ltr">${grid}</div>`, opts: ['1', '2', '3', '4'], optFigs: p.opts, a: p.a, exp };
+}
+// הצורה השלישית בכל שורה היא שתי הראשונות, זו על גבי זו
+const PRIM = { h: `<line x1="16" y1="42" x2="68" y2="42" ${ST}/>`, v: `<line x1="42" y1="16" x2="42" y2="68" ${ST}/>`, d1: `<line x1="20" y1="20" x2="64" y2="64" ${ST}/>`, d2: `<line x1="64" y1="20" x2="20" y2="64" ${ST}/>`, c: `<circle cx="42" cy="42" r="26" ${ST}/>`, c2: `<circle cx="42" cy="42" r="12" ${ST}/>`, dot: `<circle cx="42" cy="42" r="5" fill="${INK}"/>`, sq: `<rect x="18" y="18" width="48" height="48" ${ST}/>`, tri: `<polygon points="42,14 68,64 16,64" ${ST}/>`, dia: `<polygon points="42,12 72,42 42,72 12,42" ${ST}/>` };
+const PK = Object.keys(PRIM), drawSet = (set, size) => cellBox([...set].sort().map((k) => PRIM[k]).join(''), size);
+function overlayMatrixQ(r) {
+  const rows = [];
+  for (let i = 0; i < 3; i++) { const ks = r.shuffle(PK), na = r.pick([1, 1, 2]), A = ks.slice(0, na), B = ks.slice(na, na + r.pick([1, 1, 2])); rows.push([A, B, [...A, ...B]]); }
+  const col = r.pick([2, 2, 2, 0, 1]), miss = 6 + col, ans = rows[2][col], other = PK.filter((k) => !rows[2][2].includes(k)), key = (x) => [...x].sort().join('+');
+  const cand = col === 2 ? [rows[2][0], rows[2][1], [...ans, other[0]], [...ans.slice(1), other[1]], [...rows[2][0], other[0]]] : [rows[2][2], rows[2][col === 0 ? 1 : 0], [...ans, other[0]], [other[1]], [...ans.slice(1), other[0]]];
+  const seen = new Set([key(ans)]), wrongs = [];
+  for (const c of r.shuffle(cand)) { if (!c.length || seen.has(key(c))) continue; seen.add(key(c)); wrongs.push(drawSet(c, 96)); }
+  return finishMatrix(r, rows.flat().map((x) => drawSet(x)), miss, drawSet(ans, 96), wrongs, 'בכל שורה, הצורה השלישית מתקבלת כשמניחים את שתי הצורות הראשונות זו על גבי זו. לכן הצורה החסרה היא זו שמשלימה את החיבור בשורה השלישית.');
+}
+// בכל שורה ובכל טור מופיעים כל שלוש הצורות וכל שלוש הכמויות, פעם אחת כל אחת
+const SHP = { circle: (x, y, f) => `<circle cx="${x}" cy="${y}" r="9" fill="${f}" stroke="${INK}" stroke-width="2.5"/>`, square: (x, y, f) => `<rect x="${x - 8}" y="${y - 8}" width="16" height="16" fill="${f}" stroke="${INK}" stroke-width="2.5"/>`, triangle: (x, y, f) => `<polygon points="${x},${y - 10} ${x + 10},${y + 8} ${x - 10},${y + 8}" fill="${f}" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round"/>`, diamond: (x, y, f) => `<polygon points="${x},${y - 11} ${x + 9},${y} ${x},${y + 11} ${x - 9},${y}" fill="${f}" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round"/>` };
+const FILLS = { black: INK, white: '#fff', gray: '#aab3cc' }, FNAME = { black: 'כהה', white: 'לבן', gray: 'אפור' }, SNAME = { circle: 'עיגול', square: 'ריבוע', triangle: 'משולש', diamond: 'מעוין' };
+const drawCount = (shape, n, fill, size) => { const xs = n === 1 ? [42] : n === 2 ? [29, 55] : [18, 42, 66]; return cellBox(xs.map((x) => SHP[shape](x, 42, FILLS[fill])).join(''), size); };
+function latinMatrixQ(r) {
+  const shapes = r.shuffle(Object.keys(SHP)).slice(0, 3), fills = r.shuffle(['black', 'white', 'gray']), counts = r.shuffle([1, 2, 3]);
+  const cell = (row, col) => ({ shape: shapes[(row + col) % 3], n: counts[(row + 2 * col) % 3] }), fillOf = (n) => fills[n - 1];
+  const miss = r.pick([8, 8, 8, 7, 6, 5]), mr = Math.floor(miss / 3), mc = miss % 3, a = cell(mr, mc);
+  const draw = (c, size, f) => drawCount(c.shape, c.n, f || fillOf(c.n), size);
+  const others = [1, 2, 3].filter((n) => n !== a.n), oshape = shapes.filter((x) => x !== a.shape);
+  const wrongs = r.shuffle([draw({ shape: a.shape, n: others[0] }, 96), draw({ shape: a.shape, n: others[1] }, 96), draw({ shape: oshape[0], n: a.n }, 96), draw({ shape: oshape[1], n: a.n }, 96), draw(a, 96, fillOf(others[0]))]);
+  const cells = []; for (let i = 0; i < 9; i++) cells.push(draw(cell(Math.floor(i / 3), i % 3)));
+  return finishMatrix(r, cells, miss, draw(a, 96), wrongs, `בכל שורה ובכל טור מופיעים שלוש הצורות ושלוש הכמויות, פעם אחת כל אחת. הצבע נקבע לפי הכמות: צורה אחת בצבע ${FNAME[fillOf(1)]}, שתיים בצבע ${FNAME[fillOf(2)]}, שלוש בצבע ${FNAME[fillOf(3)]}. לפי השורה והטור של המשבצת החסרה, חסרה בה הצורה ${SNAME[a.shape]}, בכמות ${a.n}.`);
+}
+// בכל שורה הצורה מסתובבת רבע סיבוב בכל צעד
+const GLYPH = [`<polyline points="26,18 26,62 58,62" ${ST}/>`, `<path d="M42 66V22M26 38l16-16 16 16" ${ST}/>`, `<polygon points="22,62 22,22 62,62" ${ST}/>`, `<path d="M20 62A42 42 0 0 1 62 20" ${ST}/>`, `<path d="M26 66V18h30l-10 11 10 11H26" ${ST}/>`, `<path d="M20 24h44M42 24v40" ${ST}/>`];
+const drawRot = (g, q, size) => cellBox(`<g transform="rotate(${q * 90} 42 42)">${GLYPH[g]}</g>`, size);
+function rotMatrixQ(r) {
+  const gs = r.shuffle([0, 1, 2, 3, 4, 5]).slice(0, 3), step = r.pick([1, 3]), start = [r.int(0, 3), r.int(0, 3), r.int(0, 3)];
+  const rot = (row, col) => (start[row] + step * col) % 4, miss = r.pick([8, 8, 7, 6, 5, 4]), mr = Math.floor(miss / 3), mc = miss % 3, a = rot(mr, mc);
+  const cells = []; for (let i = 0; i < 9; i++) cells.push(drawRot(gs[Math.floor(i / 3)], rot(Math.floor(i / 3), i % 3)));
+  return finishMatrix(r, cells, miss, drawRot(gs[mr], a, 96), [1, 2, 3].map((d) => drawRot(gs[mr], (a + d) % 4, 96)), `בכל שורה אותה צורה מסתובבת רבע סיבוב ${step === 1 ? 'עם' : 'נגד'} כיוון השעון בכל צעד, משמאל לימין. הצורה החסרה היא הצורה של השורה, במצב הסיבוב המתאים למקומה.`);
+}
 const figSeriesQ = figQ;
-function figMixQ(r) { for (;;) { const q = r.pick([figSeriesQ, figSeriesQ, figSeriesQ, matrixQ, figAnalogyQ])(r); if (q) return q; } }
+function figMixQ(r) { for (;;) { const q = r.pick([overlayMatrixQ, overlayMatrixQ, overlayMatrixQ, latinMatrixQ, latinMatrixQ, latinMatrixQ, rotMatrixQ, rotMatrixQ, rotMatrixQ, matrixQ, figSeriesQ])(r); if (q) return q; } }
 
 // ---------- זריזות ודיוק ----------
 const CH = '2345679ACEFHKMNPRTWXY';

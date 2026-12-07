@@ -25,7 +25,7 @@ with sync_playwright() as p:
     check('share available on result', pg.locator('[data-share=wa]').count()>=1)
     pg.go_back(); pg.wait_for_selector('[data-act=startSample]'); check('back from result -> intro', pg.url.endswith('/test'))
     ctx.add_cookies([{'name':'tk','value':TK,'url':B}])
-    pg.goto(B+'/test'); pg.wait_for_selector('[data-sim]'); check('dashboard shows 126 questions', '126' in pg.inner_text('#app'))
+    pg.goto(B+'/test'); pg.wait_for_selector('[data-sim]'); check('dashboard shows 127 questions', '127' in pg.inner_text('#app'))
     pg.locator('[data-sim="1"]').first.click(); pg.wait_for_selector('[data-act=startSec]'); pg.click('[data-act=startSec]'); pg.wait_for_selector('.opt')
     check('sim hides timer and total', pg.locator('#timer').count()==0 and 'מתוך' not in pg.inner_text('.runhead'))
     for i in range(15): pg.locator('.opt').nth(0).click(); pg.click('[data-act=next]')

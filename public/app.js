@@ -3,7 +3,7 @@
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
   var app = $('#app'), offer = null, cfg = null, me = null, run = null, lastResult = null, payErr = null;
-  var KEYS = ['א', 'ב', 'ג', 'ד', 'ה'];
+  var KEYS = ['1', '2', '3', '4', '5'];
   function mainSecs() { return cfg.secs.filter(function (s) { return !s.extra; }); }
   function nSample() { return mainSecs().length * 2; }
   function simInfo() { var q = 0, m = 0; mainSecs().forEach(function (s) { q += s.n; m += s.min; }); return q + ' שאלות · כ-' + m + ' דקות'; }
@@ -84,7 +84,7 @@
     h += '<div class="opts' + (figs ? ' figs' : '') + (n === 2 ? ' two' : '') + '"' + (q.en ? ' dir="ltr"' : '') + '>';
     for (var i = 0; i < n; i++) {
       var cls = 'opt' + (reveal ? (i === q.a ? ' right' : i === sel ? ' wrong' : '') : i === sel ? ' sel' : '');
-      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '">' + (n === 2 ? '' : '<span class="k">' + (q.en ? 'ABCDE'[i] : KEYS[i]) + '</span>') + (figs ? q.optFigs[i] : '<span' + (ltr ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
+      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '">' + (n === 2 ? '' : '<span class="k">' + KEYS[i] + '</span>') + (figs ? q.optFigs[i] : '<span' + (ltr ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
     }
     return h + '</div>';
   }

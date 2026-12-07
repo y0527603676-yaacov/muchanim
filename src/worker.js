@@ -1,6 +1,6 @@
 // מוכנים: שרת. מבחן דוגמא חינמי, מסלול מלא בתשלום חד-פעמי, סימולציות, תרגול ומעקב התקדמות.
 import { generate, rng, PASSAGES } from './gen.js';
-import { ANALOGY_BANK as ANALOGIES, VOCAB_BANK as VOCAB, SENTENCES, READING, ENGLISH } from './verbal.js';
+import { ANALOGY_BANK as ANALOGIES, VOCAB_BANK as VOCAB, SENTENCES, READING, ENGLISH, ENG_CLOZE, ENG_LONG } from './verbal.js';
 
 const enc = new TextEncoder();
 const json = (body, status = 200, headers = {}) =>
@@ -18,7 +18,7 @@ export const SECS = [
   { id: 'analog', name: 'הקבלות מילוליות', n: 15, min: 9 },
   { id: 'read', name: 'הבנה מילולית', n: 6, min: 9 },
   { id: 'series', name: 'סדרות חשבוניות', n: 18, min: 16 },
-  { id: 'eng', name: 'הבנת הנקרא באנגלית', n: 5, min: 7 },
+  { id: 'eng', name: 'הבנת הנקרא באנגלית', n: 6, min: 7 },
   { id: 'fig', name: 'לוגיקה צורנית', n: 18, min: 15 },
   { id: 'str', name: 'מחרוזות', n: 30, min: 4 },
   { id: 'logic', name: 'שאלות היגיון', n: 14, min: 18 },
@@ -50,9 +50,13 @@ const paymentsReady = (env) => /^https?:\/\/\S+$/.test((env.MAKE_WEBHOOK_URL || 
 
 // מאגר הבנה מילולית: קטעי קריאה וקטעי הסקה, לסירוגין
 const READ_BANK = []; for (let i = 0; i < Math.max(READING.length, PASSAGES.length); i++) { if (READING[i]) READ_BANK.push(READING[i]); if (PASSAGES[i]) READ_BANK.push(['', PASSAGES[i][0], PASSAGES[i][1], PASSAGES[i][2], PASSAGES[i][3]]); }
+// אנגלית, כמו בהדגמה: קודם השלמת משפטים ואחריה קטע. במבחן הדוגמא: השלמה אחת וקטע אחד; בכל סימולציה: שלוש השלמות ושלושה קטעים
+const ENG_BANK = [ENG_CLOZE[0], ENG_LONG[0]];
+{ const c = ENG_CLOZE.slice(1), p = [ENG_LONG[1], ...ENGLISH]; for (let i = 0; i < 3; i++) ENG_BANK.push(c[i * 3], c[i * 3 + 1], p[i * 3], c[i * 3 + 2], p[i * 3 + 1], p[i * 3 + 2]); ENG_BANK.push(...p.slice(9)); }
+const dash = (x) => x.replace(' : ', ' - ');
 const mix = (r, correct, wrongs) => { const all = r.shuffle([{ v: correct, ok: true }, ...wrongs.map((v) => ({ v }))]); return { opts: all.map((x) => x.v), a: all.findIndex((x) => x.ok) }; };
 const BUILD = {
-  word: (it, r) => ({ sec: 'analog', q: 'בחרו את הזוג שהקשר בין שתי מילותיו זהה לקשר שבזוג הזה:', big: it[0], ...mix(r, it[1], it[2]), exp: `הקשר: ${it[3]} כך גם ב"${it[1]}".` }),
+  word: (it, r) => ({ sec: 'analog', q: 'בחרו את הזוג שהקשר בין שתי מילותיו זהה לקשר שבזוג הזה:', big: dash(it[0]), ...mix(r, dash(it[1]), it[2].slice(0, 3).map(dash)), exp: `הקשר: ${it[3]} כך גם ב"${dash(it[1])}".` }),
   sent: (it, r) => ({ sec: 'analog', q: 'איזה משפט מקביל למשפט הזה? סדר החלקים במשפט אינו משנה.', txt: it[0], ...mix(r, it[1], it[2]), exp: `הקשר בין חלקי המשפט: ${it[3]}` }),
   vocab: (it, r) => ({ sec: 'vocab', q: 'מה הפירוש הקרוב ביותר למילה?', big: it[0], ...mix(r, it[1], it[2]), exp: `"${it[0]}" פירושה: ${it[1]}.` }),
   read: (it, r) => ({ sec: 'read', q: it[1], txt: it[0] || undefined, ...mix(r, it[2], it[3]), exp: it[4] }),
@@ -67,7 +71,7 @@ function sectionQs(sec, n, seed, sim) {
     return [...take(ANALOGIES, nw, r, off(pw, 1)).map((it) => BUILD.word(it, r)), ...take(SENTENCES, ns, r, off(ps, 1)).map((it) => BUILD.sent(it, r))]; }
   if (sec === 'vocab') return take(VOCAB, n, r, null).map((it) => BUILD.vocab(it, r));
   if (sec === 'read') return take(READ_BANK, n, r, off(s0.n, SAMPLE_PER_SEC)).map((it) => BUILD.read(it, r));
-  if (sec === 'eng') return take(ENGLISH, n, r, off(s0.n, SAMPLE_PER_SEC)).map((it) => BUILD.eng(it, r));
+  if (sec === 'eng') return take(ENG_BANK, n, r, off(s0.n, SAMPLE_PER_SEC)).map((it) => BUILD.eng(it, r));
   return generate(sec, n, seed);
 }
 const sampleTest = () => MAIN.map((s) => ({ id: s.id, name: s.name, qs: sectionQs(s.id, SAMPLE_PER_SEC, 'sample', 0) }));
