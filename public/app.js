@@ -3,9 +3,10 @@
   'use strict';
   var $ = function (s) { return document.querySelector(s); };
   var app = $('#app'), offer = null, cfg = null, me = null, run = null, lastResult = null, payErr = null;
-  var KEYS = ['א', 'ב', 'ג', 'ד'];
-  function nSample() { return cfg.secs.length * 2; }
-  function simInfo() { var q = 0, m = 0; cfg.secs.forEach(function (s) { q += s.n; m += s.min; }); return q + ' שאלות · כ-' + m + ' דקות'; }
+  var KEYS = ['א', 'ב', 'ג', 'ד', 'ה'];
+  function mainSecs() { return cfg.secs.filter(function (s) { return !s.extra; }); }
+  function nSample() { return mainSecs().length * 2; }
+  function simInfo() { var q = 0, m = 0; mainSecs().forEach(function (s) { q += s.n; m += s.min; }); return q + ' שאלות · כ-' + m + ' דקות'; }
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   var vid = store.get('vid');
@@ -55,7 +56,7 @@
     app.innerHTML = '<div class="fade stack">' + html + '</div>';
     $('#topRight').innerHTML = me ? '<span class="tag">המסלול המלא</span>' : (t === 'base' && cfg.sales ? '<button class="link" data-act="resume">כבר רכשתי</button>' : '');
     window.scrollTo(0, 0);
-    if (t === 'run' && run && run.deadline) tick();
+    if (t === 'run' && run && (run.deadline || run.itemDeadline)) tick();
     if (t === 'pay') ev('paywall_view');
   }
   function ring(pct) {
@@ -68,20 +69,22 @@
     return (offer.friend && cfg.sales ? '<div class="note gift-note">🎁 הגעתם מקישור של חבר: <b>' + offer.friendOff + ' ש"ח הנחה</b> על המסלול המלא שמורה לכם.</div>' : '') +
       '<span class="tag">מבחן דוגמא · חינם</span><h1>' + nSample() + ' שאלות, שתיים מכל סוג</h1>' +
       '<p>בסוף תקבלו ציון לכל סוג שאלות, ופתרון מוסבר לכל שאלה. אין צורך בהרשמה.</p>' +
-      '<ul class="check"><li>ארבע תשובות לכל שאלה, רק אחת נכונה</li><li>בלי מחשבון. כדאי להכין דף ועט</li><li>רוצים לדעת מיד אם צדקתם? לחצו "בדקו אותי" אחרי שבחרתם תשובה</li><li>במבחן הדוגמא אין שעון. בסימולציות המלאות יש שעון לכל פרק</li></ul>' +
+      '<ul class="check"><li>שמונה סוגי מבחנים, לפי מערכת ההדגמה של תיל לסמינרים</li><li>כמה תשובות לכל שאלה, רק אחת נכונה</li><li>בלי מחשבון. כדאי להכין דף ועט</li><li>רוצים לדעת מיד אם צדקתם? לחצו "בדקו אותי" אחרי שבחרתם תשובה</li><li>במבחן הדוגמא אין שעון. בסימולציות המלאות יש שעון לכל פרק</li></ul>' +
       '<button class="btn block" data-act="startSample">' + (cont ? 'ממשיכים מהמקום שעצרתם' : 'מתחילים') + '</button>' +
       (lastResult && lastResult.kind === 'sample' ? '<button class="btn ghost block" data-act="showResult">לתוצאות המבחן שעשיתי</button>' : '') +
       (done && !cont && cfg.sales ? dealBox() + (offer.earned ? '' : '<button class="btn ghost block" data-act="pay">פותחים את המסלול המלא עכשיו · ' + offer.price + ' ש"ח</button>') : '');
   }
   function qHtml(q, sel, reveal) {
-    var figs = !!q.optFigs, h = '<div class="qtext">' + esc(q.q) + '</div>';
+    var figs = !!q.optFigs, n = q.opts.length, ltr = q.sec === 'series' || q.ltr || q.en;
+    var h = '<div class="qtext"' + (q.en ? ' dir="ltr"' : '') + '>' + esc(q.q) + '</div>';
+    if (q.txt) h = '<div class="qtxt"' + (q.en ? ' dir="ltr"' : '') + '>' + esc(q.txt) + '</div>' + h;
     if (q.big) h += '<div class="qbig' + (q.sec === 'series' || q.ltr ? ' ltr' : '') + (q.sec === 'speed' ? ' mono' : '') + '">' + esc(q.big) + '</div>';
     if (q.pre) h += '<pre class="qpre" dir="ltr">' + esc(q.pre) + '</pre>';
     if (q.fig) h += q.fig;
-    h += '<div class="opts' + (figs ? ' figs' : '') + '">';
-    for (var i = 0; i < 4; i++) {
+    h += '<div class="opts' + (figs ? ' figs' : '') + (n === 2 ? ' two' : '') + '"' + (q.en ? ' dir="ltr"' : '') + '>';
+    for (var i = 0; i < n; i++) {
       var cls = 'opt' + (reveal ? (i === q.a ? ' right' : i === sel ? ' wrong' : '') : i === sel ? ' sel' : '');
-      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '"><span class="k">' + KEYS[i] + '</span>' + (figs ? q.optFigs[i] : '<span' + (q.sec === 'series' || q.ltr ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
+      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '">' + (n === 2 ? '' : '<span class="k">' + (q.en ? 'ABCDE'[i] : KEYS[i]) + '</span>') + (figs ? q.optFigs[i] : '<span' + (ltr ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
     }
     return h + '</div>';
   }
@@ -99,18 +102,32 @@
     var timed = run.kind === 'sim', pos = timed ? run.qi + 1 : before + run.qi + 1, of = timed ? sec.qs.length : total;
     var skey = run.si + '-' + run.qi, reveal = run.kind !== 'sim' && !!run.shown[skey];
     var lastQ = run.qi === sec.qs.length - 1, lastSec = run.si === run.secs.length - 1;
-    var nextLabel = timed || !lastQ ? 'השאלה הבאה' : lastSec ? 'סיום וציון' : 'השאלה הבאה';
-    if (run.kind === 'practice' && !reveal) nextLabel = 'בדיקה';
+    var nextLabel = !timed && lastQ && lastSec ? 'סיום וציון' : sel == null ? 'דלג' : 'המשך';
+    if (run.kind === 'practice' && !reveal && !q.auto) nextLabel = 'בדיקה';
+    if (q.auto) { if (run.autoKey !== skey) { run.autoKey = skey; run.itemDeadline = Date.now() + q.auto * 1000; }
+      return '<div><div class="runhead"><span><b>' + esc(sec.name) + '</b> · שאלה ' + pos + (timed ? '' : ' מתוך ' + of) + '</span></div><div class="bar item"><i id="itemBar" style="width:100%"></i></div></div>' + qHtml(q, sel, false) + '<p class="muted" style="text-align:center;font-size:14px">זמן קצוב לכל שאלה. אחרי הבחירה עוברים מיד לשאלה הבאה, ואי אפשר לחזור.</p>'; }
     return '<div><div class="runhead"><span><b>' + esc(sec.name) + '</b> · שאלה ' + pos + (timed ? '' : ' מתוך ' + of) + '</span></div>' + (timed ? '' : '<div class="bar"><i style="width:' + Math.round((pos / of) * 100) + '%"></i></div>') + '</div>' +
       qHtml(q, sel, reveal) + (reveal ? '<div class="rev" style="border:0;padding:0"><div class="exp"><b>' + (sel === q.a ? 'נכון. ' : 'לא נכון. ') + '</b>' + esc(q.exp) + '</div></div>' : '') +
-      '<div class="runfoot">' + (run.qi > 0 && run.kind !== 'practice' ? '<button class="btn ghost" data-act="prev">הקודמת</button>' : '') + (run.kind === 'sample' && !reveal ? '<button class="btn ghost" data-act="check"' + (sel == null ? ' disabled' : '') + '>בדקו אותי</button>' : '') + '<button class="btn dark" data-act="next"' + (run.kind === 'practice' && !reveal && sel == null ? ' disabled' : '') + '>' + nextLabel + '</button></div>';
+      '<div class="runfoot">' + (run.qi > 0 && run.kind !== 'practice' ? '<button class="btn ghost" data-act="prev">חזור</button>' : '') + (run.kind === 'sample' && !reveal ? '<button class="btn ghost" data-act="check"' + (sel == null ? ' disabled' : '') + '>בדקו אותי</button>' : '') + '<button class="btn dark" data-act="next"' + (run.kind === 'practice' && !reveal && sel == null ? ' disabled' : '') + '>' + nextLabel + '</button></div>';
   }
   function tick() {
-    function upd() { if (run.deadline - Date.now() <= 0) { clearInterval(timerId); run.timeUp = true; endSection(); } }
-    upd(); timerId = setInterval(upd, 500);
+    function upd() {
+      if (run.deadline && run.deadline - Date.now() <= 0) { clearInterval(timerId); run.timeUp = true; run.itemDeadline = 0; return endSection(); }
+      var q = run.secs[run.si] && run.secs[run.si].qs[run.qi];
+      if (q && q.auto && run.itemDeadline) { var left = run.itemDeadline - Date.now(), bar = document.getElementById('itemBar'); if (bar) bar.style.width = Math.max(0, (left / (q.auto * 1000)) * 100) + '%'; if (left <= 0) { clearInterval(timerId); advance(); } }
+    }
+    upd(); timerId = setInterval(upd, 200);
+  }
+  // מעבר לשאלה הבאה בלי שלב בדיקה (לשאלות עם זמן קצוב)
+  function advance() {
+    var sec = run.secs[run.si]; run.itemDeadline = 0;
+    if (run.qi < sec.qs.length - 1) { run.qi++; return render(); }
+    if (run.kind === 'sim') { clearInterval(timerId); run.timeUp = false; return endSection(); }
+    if (run.si < run.secs.length - 1) { run.si++; run.qi = 0; return render(); }
+    finish();
   }
   function endSection() {
-    run.deadline = 0;
+    run.deadline = 0; run.itemDeadline = 0;
     if (run.si < run.secs.length - 1) { run.si++; run.qi = 0; render(); } else finish();
   }
   function finish() {
@@ -202,12 +219,12 @@
       var best = null; res.forEach(function (x) { if (x.kind === 'sim' && x.n === n && (!best || x.score > best.score)) best = x; });
       h += '<button class="tile" data-sim="' + n + '"><b>סימולציה ' + n + '</b>' + (best ? '<span class="done">' + Math.round((best.score / best.total) * 100) + '% · ' + best.score + '/' + best.total + '</span>' : '<span>' + simInfo() + '</span>') + '</button>';
     }
-    h += '</div></div><div><h2>תרגול לפי סוג שאלות</h2><p class="muted" style="margin-bottom:10px">10 שאלות חדשות בכל פעם, עם הסבר מיד אחרי כל תשובה.</p><div class="tiles">';
-    cfg.secs.forEach(function (s) {
-      var ok = 0, tot = 0; res.forEach(function (x) { var b = x.by_sec && x.by_sec[s.id]; if (b) { ok += b.score; tot += b.total; } });
-      h += '<button class="tile" data-prac="' + s.id + '"><b>' + esc(s.name) + '</b><span>' + (tot ? 'עד עכשיו: ' + Math.round((ok / tot) * 100) + '% מתוך ' + tot + ' שאלות' : 'עוד לא תרגלתם') + '</span></button>';
-    });
     h += '</div></div>';
+    function tiles(list) { var t = '<div class="tiles">'; list.forEach(function (s) {
+      var ok = 0, tot = 0; res.forEach(function (x) { var b = x.by_sec && x.by_sec[s.id]; if (b) { ok += b.score; tot += b.total; } });
+      t += '<button class="tile" data-prac="' + s.id + '"><b>' + esc(s.name) + '</b><span>' + (tot ? 'עד עכשיו: ' + Math.round((ok / tot) * 100) + '% מתוך ' + tot + ' שאלות' : 'עוד לא תרגלתם') + '</span></button>'; }); return t + '</div>'; }
+    h += '<div><h2>תרגול לפי סוג מבחן</h2><p class="muted" style="margin-bottom:10px">בכל פעם שאלות אחרות, עם הסבר מיד אחרי כל תשובה.</p>' + tiles(mainSecs()) + '</div>';
+    h += '<div><h2>תרגול נוסף</h2><p class="muted" style="margin-bottom:10px">סוגים שאינם במערכת ההדגמה לסמינרים, אך מופיעים בדוגמאות הכלליות של תיל או בערכות ההכנה. תיל רשאית לשנות את הרכב המבחן, ולכן כדאי להכיר גם אותם.</p>' + tiles(cfg.secs.filter(function (s) { return s.extra; })) + '</div>';
     if (res.length) {
       h += '<div class="card"><h2>ההתקדמות שלכם</h2>';
       res.slice(0, 8).forEach(function (x) {
@@ -222,7 +239,7 @@
 
   // ---- פעולות ----
   function newRun(kind, secs, extra) {
-    run = { kind: kind, secs: secs, si: 0, qi: 0, ans: secs.map(function (s) { return []; }), started: [], shown: {}, deadline: 0, done: false };
+    run = { kind: kind, secs: secs, si: 0, qi: 0, itemDeadline: 0, autoKey: '', ans: secs.map(function (s) { return []; }), started: [], shown: {}, deadline: 0, done: false };
     for (var k in extra) run[k] = extra[k];
   }
   function loadMe() { return api('/api/me').then(function (m) { me = m; }).catch(function () { me = null; }); }
@@ -238,7 +255,7 @@
     prev: function () { if (run.qi > 0) { run.qi--; render(); } },
     next: function () {
       var sec = run.secs[run.si];
-      if (run.kind === 'practice' && !run.shown[run.si + '-' + run.qi]) { run.shown[run.si + '-' + run.qi] = true; return render(); }
+      if (run.kind === 'practice' && !sec.qs[run.qi].auto && !run.shown[run.si + '-' + run.qi]) { run.shown[run.si + '-' + run.qi] = true; return render(); }
       if (run.qi < sec.qs.length - 1) { run.qi++; return render(); }
       if (run.kind === 'sim') { clearInterval(timerId); run.timeUp = false; return endSection(); }
       if (run.si < run.secs.length - 1) { run.si++; run.qi = 0; return render(); }
@@ -257,7 +274,7 @@
   };
   app.addEventListener('click', function (e) {
     var b = e.target.closest('[data-opt]');
-    if (b && run && top() === 'run') { if (run.shown[run.si + '-' + run.qi]) return; run.ans[run.si][run.qi] = Number(b.dataset.opt); var keep = window.scrollY; render(); window.scrollTo(0, keep); return; }
+    if (b && run && top() === 'run') { if (run.shown[run.si + '-' + run.qi]) return; run.ans[run.si][run.qi] = Number(b.dataset.opt); if (run.secs[run.si].qs[run.qi].auto) return advance(); var keep = window.scrollY; render(); window.scrollTo(0, keep); return; }
     var s = e.target.closest('[data-share]'); if (s) { ev('share_click', s.dataset.share); return; }
     var sim = e.target.closest('[data-sim]');
     if (sim) { busy(sim, true); return api('/api/sim?n=' + sim.dataset.sim).then(function (d) { newRun('sim', d.secs, { n: d.n }); open('run'); }).catch(function (er) { busy(sim, false); fail(er); }); }

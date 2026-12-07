@@ -44,13 +44,16 @@ function seriesQ(r) {
   ];
   for (;;) {
     const k = r.pick(kinds)(), n = k.n || r.int(5, 6);
-    const shown = Array.from({ length: n }, (_, i) => k.f(i)), x = k.f(n), y = k.f(n + 1);
-    if ([...shown, x, y].some((v) => v < 0 || v > 1500)) continue;
-    const last = shown[n - 1], d = x - last || 1;
-    const wrongs = r.shuffle([[x, x + d], [x + 1, y + 1], [x - 1, y - 1], [x, y + 1], [x, y - 1], [x + d, y + d], [last + 1, last + 2], [y, y + (y - x)], [x + 2, y + 2], [x - 2, y]]).filter((p) => p[0] >= 0 && p[1] >= 0);
+    const all = Array.from({ length: n + 2 }, (_, i) => k.f(i));
+    if (all.some((v) => v < 0 || v > 1500)) continue;
+    // במבחן חסרים שני מספרים בסדרה: לפעמים בסופה, ולפעמים באמצעה או בתחילתה
+    let i1 = n, i2 = n + 1;
+    if (r() < 0.5) { i1 = r.int(0, n); i2 = r.int(i1 + 1, n + 1); }
+    const x = all[i1], y = all[i2], d = Math.abs(all[1] - all[0]) || 1;
+    const wrongs = r.shuffle([[x + 1, y], [x, y + 1], [x - 1, y], [x, y - 1], [x + 1, y + 1], [x - 1, y - 1], [x + d, y + d], [x + 2, y + 2], [x - 2, y], [x, y + 2], [y, x]]).filter((p) => p[0] >= 0 && p[1] >= 0);
     const p = pack(r, [x, y], wrongs, (v) => v.join(','));
     if (!p) continue;
-    return { sec: 'series', q: 'מהם שני המספרים הבאים בסדרה?', big: shown.join('   ') + '   ?   ?', opts: p.opts.map((v) => v[0] + ' , ' + v[1]), a: p.a, exp: `${k.exp} לכן המספרים הבאים הם ${x} ו-${y}.` };
+    return { sec: 'series', q: 'בסדרה חסרים שני מספרים. אילו מספרים משלימים אותה, לפי הסדר?', big: all.map((v, i) => (i === i1 || i === i2 ? '?' : v)).join('   '), opts: p.opts.map((v) => v[0] + ' , ' + v[1]), a: p.a, exp: `${k.exp} הסדרה המלאה: ${all.join(', ')}. לכן המספרים החסרים הם ${x} ו-${y}.` };
   }
 }
 
@@ -121,9 +124,9 @@ function logicQ(r) {
     () => { const days = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי'], st = r.int(0, 1), gap = r.int(1, 2), n = r.shuffle(NAMES_F).slice(0, 2); const d2 = st + gap, d3 = d2 + 1;
       return { q: `${n[0]} עובדת ביום ${days[st]}. ${n[1]} עובדת ${gap === 1 ? 'יום אחד' : 'יומיים'} אחריה. מי שמחליפה את ${n[1]} עובדת יום אחד אחריה. באיזה יום עובדת המחליפה?`, c: days[d3], w: days.filter((_, i) => i !== d3), exp: `${n[0]} ביום ${days[st]}, ${n[1]} ביום ${days[d2]}, והמחליפה יום אחד אחר כך: יום ${days[d3]}.` }; },
   ];
-  T.push(() => queuePuzzle(r), () => queuePuzzle(r), () => liarPuzzle(r), () => liarPuzzle(r), () => cannotPuzzle(r), () => { const x = r.pick(PASSAGES); return { fixed: false, q: x[0], c: x[1], w: x[2], exp: x[3] }; }, () => { const x = r.pick(PASSAGES); return { q: x[0], c: x[1], w: x[2], exp: x[3] }; });
+  T.push(() => queuePuzzle(r), () => queuePuzzle(r), () => liarPuzzle(r), () => liarPuzzle(r), () => cannotPuzzle(r));
   for (;;) {
-    const t = r.pick(T)(); if (!t) continue;
+    const pend = logicQueue.get(r) || []; const t = pend.length ? pend.shift() : r.pick(T)(); if (!t) continue;
     const p = t.fixed ? pack(r, t.c, t.w) : pack(r, t.c, r.shuffle(t.w));
     if (!p) continue;
     return { sec: 'logic', q: t.q, opts: p.opts, a: p.a, exp: t.exp };
@@ -132,6 +135,7 @@ function logicQ(r) {
 
 // כל הסידורים האפשריים של n פריטים
 function perms(n) { const out = []; (function go(a, rest) { if (!rest.length) return out.push(a); rest.forEach((x, i) => go([...a, x], [...rest.slice(0, i), ...rest.slice(i + 1)])); })([], [...Array(n).keys()]); return out; }
+const logicQueue = new WeakMap();
 const P5 = perms(5), P4 = perms(4), ORD = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי'];
 // חידת תור: מוסיפים רמזים נכונים עד שנשאר פתרון אחד בלבד. הבדיקה עוברת על כל הסידורים האפשריים.
 function queuePuzzle(r) {
@@ -153,6 +157,10 @@ function queuePuzzle(r) {
   if (cand.length > 1) { if (cand.length < 2 || clues.length < 2) return null; return { q: head, c: 'אי אפשר לדעת', w: r.shuffle(cand.map((i) => names[i])).concat(names.filter((_, i) => !cand.includes(i))).slice(0, 3), exp: `הרמזים אינם מספיקים: במקום ה${ORD[ask]} יכולים לעמוד ${cand.map((i) => names[i]).join(' או ')}, וכל אחת מהאפשרויות מתיישבת עם כל הרמזים.` }; }
   if (left.length !== 1) return null;
   const order = left[0].map((i) => names[i]);
+  // שאלה נוספת סביב אותו נושא, כמו במבחן
+  { const a2 = r.int(0, n - 2), b2 = r.int(a2 + 1, n - 1), between = b2 - a2 - 1, stem = head.slice(0, head.lastIndexOf('. ') + 2);
+    const q2 = { q: `${stem}כמה חברים עומדים בתור בין ${order[a2]} ל${order[b2]}?`, c: String(between), w: ['0', '1', '2', '3'].filter((v) => v !== String(between)), exp: `הסידור היחיד שמתיישב עם כל הרמזים: ${order.join(', ')}. בין ${order[a2]} ל${order[b2]} עומדים ${between}.`, fixed: true };
+    logicQueue.set(r, [q2]); }
   return { q: head, c: names[truth[ask]], w: [...r.shuffle(names.filter((_, i) => i !== truth[ask])).slice(0, r() < 0.5 ? 3 : 2), 'אי אפשר לדעת'], exp: `יש רק סידור אחד שמתיישב עם כל הרמזים: ${order.join(', ')} (מהראשון לאחרון). לכן ${names[truth[ask]]} עומד ${ORD[ask]}.` };
 }
 // "איזה משפט אינו יכול להיות נכון": שלושה משפטים אפשריים באחד הסידורים לפחות, ואחד שאינו אפשרי באף סידור
@@ -172,7 +180,7 @@ function cannotPuzzle(r) {
   return { q: `ארבע תלמידות, ${names.slice(0, 3).join(', ')} ו${names[3]}, נבחנות בעל פה בימים ראשון עד רביעי, אחת בכל יום. ${clues.map((x) => x.t).join('. ')}. איזה מהמשפטים הבאים אינו יכול להיות נכון?`, c, w: r.shuffle(can).slice(0, 3), exp: `בודקים כל משפט מול הנתונים. לשלושת המשפטים האחרים אפשר למצוא סידור שמתיישב עם כל הנתונים, ולכן הם אפשריים. המשפט "${c}" סותר את הנתונים בכל סידור אפשרי.` };
 }
 // קטעים קצרים: מה נובע בהכרח. [שאלה, תשובה נכונה, מסיחים, הסבר]
-const PASSAGES = [
+export const PASSAGES = [
   ['בסקר שנערך בעיר נמצא שרוב התושבים שמגיעים לעבודה באופניים מרוצים מהדרך לעבודה, ואילו רוב הנוסעים ברכב פרטי אינם מרוצים ממנה. מה נובע מכך בהכרח?', 'לפחות חלק מרוכבי האופניים מרוצים מהדרך לעבודה', ['הרכיבה על אופניים היא שגורמת לשביעות הרצון', 'כל מי שנוסע ברכב פרטי אינו מרוצה מהדרך לעבודה', 'אם כל התושבים יעברו לאופניים, כולם יהיו מרוצים'], 'הסקר מתאר מצב ואינו מוכיח סיבה. "רוב" אינו "כולם". הדבר היחיד שנובע בוודאות הוא שיש רוכבי אופניים מרוצים.'],
   ['כל העובדים במחלקת הכספים עברו השתלמות מחשבים. דנה לא עברה השתלמות מחשבים. מה נובע מכך בהכרח?', 'דנה אינה עובדת במחלקת הכספים', ['דנה עובדת במחלקה אחרת באותה חברה', 'רק עובדי מחלקת הכספים עברו השתלמות מחשבים', 'דנה תעבור השתלמות מחשבים בקרוב'], 'אילו דנה עבדה במחלקת הכספים, היא הייתה עוברת את ההשתלמות. היא לא עברה, ולכן אינה עובדת שם. לא נאמר היכן היא כן עובדת.'],
   ['בחנות מסוימת, כל מוצר שמחירו גבוה מ-100 שקלים נמכר עם תעודת אחריות. המעיל שקנה יואב נמכר בלי תעודת אחריות. מה נובע מכך בהכרח?', 'מחיר המעיל אינו גבוה מ-100 שקלים', ['המעיל שקנה יואב פגום', 'כל מוצר שנמכר עם אחריות עולה יותר מ-100 שקלים', 'מחיר המעיל הוא בדיוק 100 שקלים'], 'אילו המעיל עלה יותר מ-100 שקלים, הוא היה נמכר עם אחריות. הוא נמכר בלי אחריות, ולכן מחירו 100 שקלים או פחות.'],
@@ -319,7 +327,7 @@ function figAnalogyQ(r) {
   return { sec: 'fig', q: 'הצורה הראשונה הפכה לשנייה. איזו צורה מתקבלת כשאותו שינוי חל על הצורה השלישית?', fig: `<div class="figrow" dir="ltr">${shapeSvg(A)}${ARROW}${shapeSvg(tr(A))}</div><div class="figrow" dir="ltr">${shapeSvg(C)}${ARROW}${QMARK}</div>`, opts: ['א', 'ב', 'ג', 'ד'], optFigs: p.opts.map((x) => shapeSvg(x, 72)), a: p.a, exp: `השינוי בין הצורה הראשונה לשנייה: ${parts.join(', ו')}. אותו שינוי בדיוק חל על הצורה השלישית.` };
 }
 const figSeriesQ = figQ;
-function figMixQ(r) { for (;;) { const q = r.pick([figSeriesQ, figSeriesQ, matrixQ, matrixQ, figAnalogyQ])(r); if (q) return q; } }
+function figMixQ(r) { for (;;) { const q = r.pick([figSeriesQ, figSeriesQ, figSeriesQ, matrixQ, figAnalogyQ])(r); if (q) return q; } }
 
 // ---------- זריזות ודיוק ----------
 const CH = '2345679ACEFHKMNPRTWXY';
@@ -388,7 +396,14 @@ function chartSet(r) {
 const chartQueue = new WeakMap();
 function chartQ(r) { let q = chartQueue.get(r) || []; while (!q.length) q = chartSet(r); const x = q.shift(); chartQueue.set(r, q); return x; }
 
-const GEN = { series: seriesQ, math: mathQ, fig: figMixQ, logic: logicQ, tech: techQ, speed: speedQ, chart: chartQ };
+// ---------- מחרוזות: זהות או לא זהות, עם זמן קצוב לכל שאלה ----------
+function strQ(r) {
+  const len = r.int(7, 11), a = Array.from({ length: len }, () => CH[r.int(0, CH.length - 1)]), b = a.slice(), same = r() < 0.5;
+  if (!same) { const j = r.int(0, len - 2); if (r() < 0.5 && b[j] !== b[j + 1]) [b[j], b[j + 1]] = [b[j + 1], b[j]]; else { let c; do c = CH[r.int(0, CH.length - 1)]; while (c === b[j]); b[j] = c; } }
+  return { sec: 'str', q: 'האם שתי המחרוזות זהות?', pre: a.join('') + '\n' + b.join(''), opts: ['זהות', 'לא זהות'], a: same ? 0 : 1, auto: 7, ltr: false, exp: same ? 'שתי המחרוזות זהות תו אחר תו.' : 'המחרוזות אינן זהות: תו אחד הוחלף, או ששני תווים סמוכים החליפו מקום.' };
+}
+
+const GEN = { series: seriesQ, math: mathQ, fig: figMixQ, logic: logicQ, tech: techQ, speed: speedQ, chart: chartQ, str: strQ };
 // מחזיר n שאלות שונות זו מזו בפרק נתון
 export function generate(sec, n, seed) {
   const r = rng(seed + ':' + sec), out = [], seen = new Set();

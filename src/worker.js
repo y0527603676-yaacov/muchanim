@@ -1,6 +1,6 @@
 // מוכנים: שרת. מבחן דוגמא חינמי, מסלול מלא בתשלום חד-פעמי, סימולציות, תרגול ומעקב התקדמות.
-import { generate, rng } from './gen.js';
-import { ANALOGY_BANK as ANALOGIES, VOCAB_BANK as VOCAB } from './verbal.js';
+import { generate, rng, PASSAGES } from './gen.js';
+import { ANALOGY_BANK as ANALOGIES, VOCAB_BANK as VOCAB, SENTENCES, READING, ENGLISH } from './verbal.js';
 
 const enc = new TextEncoder();
 const json = (body, status = 200, headers = {}) =>
@@ -12,18 +12,24 @@ const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', enc.encode(s)
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
 
-// הפרקים: מספר השאלות והזמן בסימולציה מלאה
+// הפרקים של הסימולציה, לפי סוגי המבחנים במערכת ההדגמה הרשמית של תיל לסמינרים, ובאותו סדר.
+// מספר השאלות והזמן לכל פרק נקבעו על ידינו: תיל אינה מפרסמת אותם.
 export const SECS = [
-  { id: 'analog', name: 'אנלוגיות מילוליות', n: 15, min: 8 },
-  { id: 'vocab', name: 'אוצר מילים', n: 15, min: 6 },
-  { id: 'logic', name: 'שאלות היגיון', n: 16, min: 20 },
-  { id: 'series', name: 'סדרות חשבוניות', n: 20, min: 18 },
-  { id: 'math', name: 'שאלות חשבון', n: 20, min: 30 },
-  { id: 'chart', name: 'הסקה מתרשים', n: 12, min: 14 },
-  { id: 'fig', name: 'צורות: סדרות ומטריצות', n: 20, min: 16 },
-  { id: 'tech', name: 'הבנה טכנית', n: 12, min: 10 },
-  { id: 'speed', name: 'זריזות ודיוק', n: 30, min: 7 },
+  { id: 'analog', name: 'הקבלות מילוליות', n: 15, min: 9 },
+  { id: 'read', name: 'הבנה מילולית', n: 6, min: 9 },
+  { id: 'series', name: 'סדרות חשבוניות', n: 18, min: 16 },
+  { id: 'eng', name: 'הבנת הנקרא באנגלית', n: 5, min: 7 },
+  { id: 'fig', name: 'לוגיקה צורנית', n: 18, min: 15 },
+  { id: 'str', name: 'מחרוזות', n: 30, min: 4 },
+  { id: 'logic', name: 'שאלות היגיון', n: 14, min: 18 },
+  { id: 'math', name: 'ידע כמותי', n: 20, min: 30 },
+  // סוגים נוספים, לתרגול בלבד: אינם במערכת ההדגמה לסמינרים, אך מופיעים בדוגמאות הכלליות של תיל או בערכות ההכנה
+  { id: 'vocab', name: 'אוצר מילים', n: 10, min: 5, extra: true },
+  { id: 'chart', name: 'הסקה מתרשים', n: 9, min: 10, extra: true },
+  { id: 'speed', name: 'זריזות ודיוק', n: 10, min: 4, extra: true },
+  { id: 'tech', name: 'הבנה טכנית', n: 10, min: 8, extra: true },
 ];
+const MAIN = SECS.filter((x) => !x.extra);
 const SIMS = 3, SAMPLE_PER_SEC = 2;
 const price = (env) => Number(env.PRICE) || 180;
 const accessDays = (env) => Number(env.ACCESS_DAYS) || 90;
@@ -42,26 +48,30 @@ async function offer(env, vid, ref) {
 const salesOpen = (env) => String(env.SALES_OPEN || '0') === '1';
 const paymentsReady = (env) => /^https?:\/\/\S+$/.test((env.MAKE_WEBHOOK_URL || '').trim());
 
-function verbalQ(sec, item, r) {
-  const analog = sec === 'analog';
-  const all = r.shuffle([{ v: item[1], ok: true }, ...item[2].map((v) => ({ v }))]);
-  return {
-    sec, q: analog ? 'בחרו את הזוג שהיחס בין שתי מילותיו הוא הדומה ביותר ליחס שבזוג הזה:' : 'מה הפירוש הקרוב ביותר למילה?',
-    big: item[0], opts: all.map((x) => x.v), a: all.findIndex((x) => x.ok),
-    exp: analog ? `היחס: ${item[3]} כך גם ב"${item[1]}".` : `"${item[0]}" פירושה: ${item[1]}.`,
-  };
-}
-// שאלות של פרק: מהמאגר המילולי לפי מיקום קבוע, או מהמחולל לפי זרע
-function sectionQs(sec, n, seed, offset) {
-  if (sec === 'analog' || sec === 'vocab') {
-    const bank = sec === 'analog' ? ANALOGIES : VOCAB, r = rng(seed + ':' + sec);
-    const items = offset == null ? r.shuffle(bank).slice(0, n) : bank.slice(offset, offset + n);
-    return items.map((it) => verbalQ(sec, it, r));
-  }
+// מאגר הבנה מילולית: קטעי קריאה וקטעי הסקה, לסירוגין
+const READ_BANK = []; for (let i = 0; i < Math.max(READING.length, PASSAGES.length); i++) { if (READING[i]) READ_BANK.push(READING[i]); if (PASSAGES[i]) READ_BANK.push(['', PASSAGES[i][0], PASSAGES[i][1], PASSAGES[i][2], PASSAGES[i][3]]); }
+const mix = (r, correct, wrongs) => { const all = r.shuffle([{ v: correct, ok: true }, ...wrongs.map((v) => ({ v }))]); return { opts: all.map((x) => x.v), a: all.findIndex((x) => x.ok) }; };
+const BUILD = {
+  word: (it, r) => ({ sec: 'analog', q: 'בחרו את הזוג שהקשר בין שתי מילותיו זהה לקשר שבזוג הזה:', big: it[0], ...mix(r, it[1], it[2]), exp: `הקשר: ${it[3]} כך גם ב"${it[1]}".` }),
+  sent: (it, r) => ({ sec: 'analog', q: 'איזה משפט מקביל למשפט הזה? סדר החלקים במשפט אינו משנה.', txt: it[0], ...mix(r, it[1], it[2]), exp: `הקשר בין חלקי המשפט: ${it[3]}` }),
+  vocab: (it, r) => ({ sec: 'vocab', q: 'מה הפירוש הקרוב ביותר למילה?', big: it[0], ...mix(r, it[1], it[2]), exp: `"${it[0]}" פירושה: ${it[1]}.` }),
+  read: (it, r) => ({ sec: 'read', q: it[1], txt: it[0] || undefined, ...mix(r, it[2], it[3]), exp: it[4] }),
+  eng: (it, r) => ({ sec: 'eng', q: it[1], txt: it[0], en: true, ...mix(r, it[2], it[3]), exp: it[4] }),
+};
+// פריטים ממאגר כתוב: לפי מיקום קבוע (דוגמא וסימולציות), או באקראי (תרגול)
+const take = (bank, n, r, offset) => (offset == null ? r.shuffle(bank).slice(0, n) : bank.slice(offset, offset + n));
+// sim: 0 למבחן הדוגמא, 1 עד 3 לסימולציות, null לתרגול
+function sectionQs(sec, n, seed, sim) {
+  const r = rng(seed + ':' + sec), s0 = SECS.find((x) => x.id === sec), off = (per, first) => (sim == null ? null : sim === 0 ? 0 : first + (sim - 1) * per);
+  if (sec === 'analog') { const nw = sim === 0 ? 1 : Math.round((n * 2) / 3), ns = n - nw, pw = Math.round((s0.n * 2) / 3), ps = s0.n - pw;
+    return [...take(ANALOGIES, nw, r, off(pw, 1)).map((it) => BUILD.word(it, r)), ...take(SENTENCES, ns, r, off(ps, 1)).map((it) => BUILD.sent(it, r))]; }
+  if (sec === 'vocab') return take(VOCAB, n, r, null).map((it) => BUILD.vocab(it, r));
+  if (sec === 'read') return take(READ_BANK, n, r, off(s0.n, SAMPLE_PER_SEC)).map((it) => BUILD.read(it, r));
+  if (sec === 'eng') return take(ENGLISH, n, r, off(s0.n, SAMPLE_PER_SEC)).map((it) => BUILD.eng(it, r));
   return generate(sec, n, seed);
 }
-const sampleTest = () => SECS.map((s) => ({ id: s.id, name: s.name, qs: sectionQs(s.id, SAMPLE_PER_SEC, 'sample', 0) }));
-const simTest = (n) => SECS.map((s) => ({ id: s.id, name: s.name, min: s.min, qs: sectionQs(s.id, s.n, 'sim' + n, SAMPLE_PER_SEC + (n - 1) * s.n) }));
+const sampleTest = () => MAIN.map((s) => ({ id: s.id, name: s.name, qs: sectionQs(s.id, SAMPLE_PER_SEC, 'sample', 0) }));
+const simTest = (n) => MAIN.map((s) => ({ id: s.id, name: s.name, min: s.min, qs: sectionQs(s.id, s.n, 'sim' + n, n) }));
 
 function cookie(req, name) {
   const m = (req.headers.get('cookie') || '').match(new RegExp('(?:^|; )' + name + '=([^;]+)'));
@@ -205,7 +215,7 @@ const routes = {
   async 'GET /api/practice'(req, env, body, ip, me) {
     const sec = new URL(req.url).searchParams.get('sec'), s = SECS.find((x) => x.id === sec);
     if (!s) return fail(400, 'bad_sec', 'פרק לא קיים.');
-    return json({ secs: [{ id: s.id, name: s.name, qs: sectionQs(sec, 10, 'p' + crypto.randomUUID()) }] });
+    return json({ secs: [{ id: s.id, name: s.name, qs: sectionQs(sec, sec === 'str' ? 20 : sec === 'eng' || sec === 'read' ? 6 : 10, 'p' + crypto.randomUUID(), null) }] });
   },
   async 'POST /api/result'(req, env, body, ip, me) {
     const kind = body.kind === 'sim' ? 'sim' : 'practice', score = Math.round(Number(body.score)) || 0, total = Math.round(Number(body.total)) || 0;

@@ -102,6 +102,11 @@ table.dtable th, table.dtable td { border: 1px solid var(--line); padding: 8px 4
 table.dtable th { background: #eef1fa; font-weight: 700; }
 .qpre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 18px; font-weight: 700; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin: 12px 0; text-align: center; line-height: 1.9; white-space: pre; overflow-x: auto; }
 .qbig.mono { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; font-size: 22px; }
+.qtxt { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin: 14px 0 4px; font-size: 17px; line-height: 1.75; }
+.opts.two { grid-template-columns: 1fr 1fr; }
+.opts.two .opt { justify-content: center; font-weight: 700; min-height: 64px; }
+.bar.item i { background: var(--ink); transition: width .2s linear; }
+.opts[dir=ltr] .opt { text-align: left; }
 .fignote { text-align: center; font-size: 13px; color: var(--muted); }
 svg.tech { display: block; width: 100%; max-width: 360px; height: auto; margin: 12px auto; }
 .opts { display: grid; gap: 10px; margin-top: 16px; }
