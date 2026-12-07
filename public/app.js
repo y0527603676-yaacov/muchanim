@@ -4,6 +4,8 @@
   var $ = function (s) { return document.querySelector(s); };
   var app = $('#app'), offer = null, cfg = null, me = null, run = null, lastResult = null, payErr = null;
   var KEYS = ['א', 'ב', 'ג', 'ד'];
+  function nSample() { return cfg.secs.length * 2; }
+  function simInfo() { var q = 0, m = 0; cfg.secs.forEach(function (s) { q += s.n; m += s.min; }); return q + ' שאלות · כ-' + m + ' דקות'; }
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var store = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
   var vid = store.get('vid');
@@ -51,7 +53,7 @@
     clearInterval(timerId);
     var t = top(), html = t === 'run' ? vRun() : t === 'result' ? vResult() : t === 'pay' ? vPay() : t === 'resume' ? vResume() : me ? vHome() : vIntro();
     app.innerHTML = '<div class="fade stack">' + html + '</div>';
-    $('#topRight').innerHTML = me ? '<span class="tag">המסלול המלא</span>' : (t === 'base' ? '<button class="link" data-act="resume">כבר רכשתי</button>' : '');
+    $('#topRight').innerHTML = me ? '<span class="tag">המסלול המלא</span>' : (t === 'base' && cfg.sales ? '<button class="link" data-act="resume">כבר רכשתי</button>' : '');
     window.scrollTo(0, 0);
     if (t === 'run' && run && run.deadline) tick();
     if (t === 'pay') ev('paywall_view');
@@ -63,22 +65,23 @@
   function vIntro() {
     var cont = run && !run.done && run.kind === 'sample';
     var done = store.get('sampleScore');
-    return (offer.friend ? '<div class="note gift-note">🎁 הגעתם מקישור של חבר: <b>' + offer.friendOff + ' ש"ח הנחה</b> על המסלול המלא שמורה לכם.</div>' : '') +
-      '<span class="tag">מבחן דוגמא · חינם</span><h1>14 שאלות, שתיים מכל סוג</h1>' +
+    return (offer.friend && cfg.sales ? '<div class="note gift-note">🎁 הגעתם מקישור של חבר: <b>' + offer.friendOff + ' ש"ח הנחה</b> על המסלול המלא שמורה לכם.</div>' : '') +
+      '<span class="tag">מבחן דוגמא · חינם</span><h1>' + nSample() + ' שאלות, שתיים מכל סוג</h1>' +
       '<p>בסוף תקבלו ציון לכל סוג שאלות, ופתרון מוסבר לכל שאלה. אין צורך בהרשמה.</p>' +
       '<ul class="check"><li>ארבע תשובות לכל שאלה, רק אחת נכונה</li><li>בלי מחשבון. כדאי להכין דף ועט</li><li>רוצים לדעת מיד אם צדקתם? לחצו "בדקו אותי" אחרי שבחרתם תשובה</li><li>במבחן הדוגמא אין שעון. בסימולציות המלאות יש שעון לכל פרק</li></ul>' +
       '<button class="btn block" data-act="startSample">' + (cont ? 'ממשיכים מהמקום שעצרתם' : 'מתחילים') + '</button>' +
       (lastResult && lastResult.kind === 'sample' ? '<button class="btn ghost block" data-act="showResult">לתוצאות המבחן שעשיתי</button>' : '') +
-      (done && !cont ? dealBox() + (offer.earned ? '' : '<button class="btn ghost block" data-act="pay">פותחים את המסלול המלא עכשיו · ' + offer.price + ' ש"ח</button>') : '');
+      (done && !cont && cfg.sales ? dealBox() + (offer.earned ? '' : '<button class="btn ghost block" data-act="pay">פותחים את המסלול המלא עכשיו · ' + offer.price + ' ש"ח</button>') : '');
   }
   function qHtml(q, sel, reveal) {
     var figs = !!q.optFigs, h = '<div class="qtext">' + esc(q.q) + '</div>';
-    if (q.big) h += '<div class="qbig' + (q.sec === 'series' ? ' ltr' : '') + '">' + esc(q.big) + '</div>';
+    if (q.big) h += '<div class="qbig' + (q.sec === 'series' || q.ltr ? ' ltr' : '') + (q.sec === 'speed' ? ' mono' : '') + '">' + esc(q.big) + '</div>';
+    if (q.pre) h += '<pre class="qpre" dir="ltr">' + esc(q.pre) + '</pre>';
     if (q.fig) h += q.fig;
     h += '<div class="opts' + (figs ? ' figs' : '') + '">';
     for (var i = 0; i < 4; i++) {
       var cls = 'opt' + (reveal ? (i === q.a ? ' right' : i === sel ? ' wrong' : '') : i === sel ? ' sel' : '');
-      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '"><span class="k">' + KEYS[i] + '</span>' + (figs ? q.optFigs[i] : '<span' + (q.sec === 'series' ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
+      h += '<button class="' + cls + '" data-opt="' + i + '"' + (reveal ? ' disabled' : '') + ' aria-pressed="' + (i === sel) + '"><span class="k">' + KEYS[i] + '</span>' + (figs ? q.optFigs[i] : '<span' + (q.sec === 'series' || q.ltr ? ' dir="ltr"' : '') + '>' + esc(q.opts[i]) + '</span>') + '</button>';
     }
     return h + '</div>';
   }
@@ -87,7 +90,8 @@
     var sec = run.secs[run.si];
     if (run.kind === 'sim' && !run.started[run.si]) {
       return '<span class="tag">סימולציה ' + run.n + ' · פרק ' + (run.si + 1) + ' מתוך ' + run.secs.length + '</span><h1>' + esc(sec.name) + '</h1>' +
-        '<p>' + sec.qs.length + ' שאלות · ' + sec.min + ' דקות. כשהזמן נגמר, עוברים לפרק הבא.</p><p class="muted">אפשר לדלג על שאלה ולחזור אליה בתוך הפרק. שאלה שלא נענתה נחשבת טעות, ולכן כדאי לנחש.</p>' +
+        (run.timeUp ? '<div class="note">הזמן של הפרק הקודם הסתיים.</div>' : '') +
+        '<p>כמו במבחן האמיתי, לא תדעו כמה שאלות יש בפרק וכמה זמן הוקצב לו. כשהזמן נגמר, עוברים לפרק הבא.</p><p class="muted">עבדו מהר ובדיוק. אפשר לחזור לשאלה קודמת בתוך הפרק. שאלה שלא נענתה נחשבת טעות, ולכן כדאי לנחש.</p>' +
         '<button class="btn block" data-act="startSec">מתחילים את הפרק</button>';
     }
     var q = sec.qs[run.qi], sel = run.ans[run.si][run.qi], total = 0, before = 0;
@@ -95,19 +99,14 @@
     var timed = run.kind === 'sim', pos = timed ? run.qi + 1 : before + run.qi + 1, of = timed ? sec.qs.length : total;
     var skey = run.si + '-' + run.qi, reveal = run.kind !== 'sim' && !!run.shown[skey];
     var lastQ = run.qi === sec.qs.length - 1, lastSec = run.si === run.secs.length - 1;
-    var nextLabel = !lastQ ? 'השאלה הבאה' : timed ? (lastSec ? 'סיום הסימולציה' : 'סיום הפרק') : lastSec ? 'סיום וציון' : 'השאלה הבאה';
+    var nextLabel = timed || !lastQ ? 'השאלה הבאה' : lastSec ? 'סיום וציון' : 'השאלה הבאה';
     if (run.kind === 'practice' && !reveal) nextLabel = 'בדיקה';
-    return '<div><div class="runhead"><span><b>' + esc(sec.name) + '</b> · שאלה ' + pos + ' מתוך ' + of + '</span>' + (timed ? '<span class="timer" id="timer"></span>' : '') + '</div><div class="bar"><i style="width:' + Math.round((pos / of) * 100) + '%"></i></div></div>' +
+    return '<div><div class="runhead"><span><b>' + esc(sec.name) + '</b> · שאלה ' + pos + (timed ? '' : ' מתוך ' + of) + '</span></div>' + (timed ? '' : '<div class="bar"><i style="width:' + Math.round((pos / of) * 100) + '%"></i></div>') + '</div>' +
       qHtml(q, sel, reveal) + (reveal ? '<div class="rev" style="border:0;padding:0"><div class="exp"><b>' + (sel === q.a ? 'נכון. ' : 'לא נכון. ') + '</b>' + esc(q.exp) + '</div></div>' : '') +
       '<div class="runfoot">' + (run.qi > 0 && run.kind !== 'practice' ? '<button class="btn ghost" data-act="prev">הקודמת</button>' : '') + (run.kind === 'sample' && !reveal ? '<button class="btn ghost" data-act="check"' + (sel == null ? ' disabled' : '') + '>בדקו אותי</button>' : '') + '<button class="btn dark" data-act="next"' + (run.kind === 'practice' && !reveal && sel == null ? ' disabled' : '') + '>' + nextLabel + '</button></div>';
   }
   function tick() {
-    var el = $('#timer');
-    function upd() {
-      var left = Math.max(0, Math.round((run.deadline - Date.now()) / 1000));
-      if (el) { el.textContent = Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2); el.className = 'timer' + (left <= 60 ? ' low' : ''); }
-      if (left <= 0) { clearInterval(timerId); endSection(); }
-    }
+    function upd() { if (run.deadline - Date.now() <= 0) { clearInterval(timerId); run.timeUp = true; endSection(); } }
     upd(); timerId = setInterval(upd, 500);
   }
   function endSection() {
@@ -129,7 +128,7 @@
   }
   function shareText(withScore) {
     var r = lastResult && lastResult.kind === 'sample' ? lastResult : null, url = location.origin + '/?r=' + ((me && me.ref) || myCode), off = (offer && offer.friendOff) || 10;
-    return (withScore && r ? 'עשיתי מבחן דוגמא לקראת מבחני תיל וקיבלתי ' + r.score + ' מתוך ' + r.total + ' 🎯\n' : 'מצאתי מבחן דוגמא חינמי לקראת מבחני תיל 🎯\n') + '14 שאלות, כמה דקות, ופתרון מוסבר לכל שאלה. בלי הרשמה.\nמי שנכנס מהקישור שלי מקבל גם ' + off + ' ש"ח הנחה על המסלול המלא:\n' + url;
+    return (withScore && r ? 'עשיתי מבחן דוגמא לקראת מבחני תיל וקיבלתי ' + r.score + ' מתוך ' + r.total + ' 🎯\n' : 'מצאתי מבחן דוגמא חינמי לקראת מבחני תיל 🎯\n') + nSample() + ' שאלות, ופתרון מוסבר לכל שאלה. בלי הרשמה.\n' + (cfg.sales ? 'מי שנכנס מהקישור שלי מקבל גם ' + off + ' ש"ח הנחה על המסלול המלא:\n' : '') + url;
   }
   function mailHref(withScore) { return 'mailto:?subject=' + encodeURIComponent('מבחן דוגמא חינמי לקראת מבחני תיל') + '&body=' + encodeURIComponent(shareText(withScore)); }
   function shareBtns(withScore) {
@@ -150,9 +149,10 @@
       Object.keys(r.by).forEach(function (k) { var b = r.by[k]; h += '<div class="secrow"><span>' + esc(b.name) + '</span><div class="bar"><i style="width:' + Math.round((b.score / b.total) * 100) + '%"></i></div><span>' + b.score + '/' + b.total + '</span></div>'; });
       h += '</div>';
     }
-    if (r.kind === 'sample' && !me) {
+    if (r.kind === 'sample' && !me && !cfg.sales) h += shareBox('מכירים עוד מישהו שנבחן?', 'שלחו את מבחן הדוגמא החינמי לחברות ולחברים שמתכוננים למבחן.', true);
+    if (r.kind === 'sample' && !me && cfg.sales) {
       h += '<div class="card pay"><span class="tag">המסלול המלא</span><h2 style="margin-top:10px">' + (weak && weak.p < 1 ? 'הכי כדאי לכם לחזק: ' + esc(weak.name) : 'רוצים לבדוק את עצמכם מול שעון?') + '</h2>' +
-        '<ul class="check"><li>3 סימולציות מלאות: 116 שאלות בכל אחת, כ-97 דקות מול שעון</li><li>תרגול בלי הגבלה בכל סוג שאלות, בכל פעם שאלות חדשות</li><li>פתרון מוסבר לכל שאלה, ומעקב התקדמות</li></ul>' +
+        '<ul class="check"><li>3 סימולציות מלאות: ' + simInfo() + ' בכל אחת, בתנאי מבחן</li><li>תרגול בלי הגבלה בכל סוג שאלות, בכל פעם שאלות חדשות</li><li>פתרון מוסבר לכל שאלה, ומעקב התקדמות</li></ul>' +
         '<div class="price">' + priceHtml('תשלום אחד · גישה ל-' + cfg.accessDays + ' ימים · בלי חידוש אוטומטי') + '</div>' +
         '<button class="btn block" style="margin-top:14px" data-act="pay">פותחים את המסלול המלא</button></div>';
       h += dealBox();
@@ -166,7 +166,7 @@
     if (!r.all && !r.showAll) h += '<button class="btn ghost block" data-act="showAll">להציג גם את התשובות הנכונות</button>';
     h += '</div>';
     if (me) h += '<button class="btn dark block" data-act="closeResult">חזרה למסלול</button>';
-    else if (r.kind === 'sample') h += '<button class="btn block" data-act="pay">פותחים את המסלול המלא · ' + offer.price + ' ש"ח</button>';
+    else if (r.kind === 'sample' && cfg.sales) h += '<button class="btn block" data-act="pay">פותחים את המסלול המלא · ' + offer.price + ' ש"ח</button>';
     return h;
   }
   function vPay() {
@@ -175,7 +175,7 @@
       '<div class="card pay"><div class="price">' + priceHtml('תשלום אחד · בלי חידוש אוטומטי') + '</div>' +
       (offer.price < offer.base ? '<p class="cnt" style="text-align:start;margin:6px 0 0"><b>ההנחות שלכם:</b> ' + [offer.earned ? offer.off + ' ש"ח על ' + offer.need + ' חברים שסיימו' : '', offer.friend ? offer.friendOff + ' ש"ח כי הגעתם מקישור של חבר' : ''].filter(Boolean).join(' · ') + '</p>' : '') +
       (!offer.earned ? '<p class="muted" style="font-size:15px;margin:8px 0 0">רוצים לשלם ' + (offer.price - offer.off) + '? <button class="link" data-act="closePay" style="font-size:15px">שלחו קודם ל-' + offer.need + ' חברים</button></p>' : '') +
-      '<ul class="check"><li>3 סימולציות מלאות מול שעון, 116 שאלות בכל אחת</li><li>תרגול בלי הגבלה בכל אחד משבעת סוגי השאלות</li><li>פתרון מוסבר לכל שאלה, ומעקב התקדמות</li><li>גישה ל-' + cfg.accessDays + ' ימים מרגע התשלום, מכל מכשיר</li></ul>' +
+      '<ul class="check"><li>3 סימולציות מלאות בתנאי מבחן: ' + simInfo() + ' בכל אחת</li><li>תרגול בלי הגבלה בכל אחד מסוגי השאלות</li><li>פתרון מוסבר לכל שאלה, ומעקב התקדמות</li><li>גישה ל-' + cfg.accessDays + ' ימים מרגע התשלום, מכל מכשיר</li></ul>' +
       '<p class="muted" style="margin:0;font-size:15px">לא כלול: שאלון אישיות, מבחן באנגלית וליווי אישי. השאלות מקוריות, ואינן שאלות מהמבחן האמיתי.</p></div>' +
       (cfg.demo ? '<div class="note"><b>מצב הדגמה:</b> התשלום עדיין לא מחובר. הגישה תיפתח בלי חיוב.</div>' : '') +
       '<form id="payForm" class="card" novalidate>' +
@@ -196,11 +196,11 @@
     h += '<h1>שלום ' + esc(me.name.split(' ')[0]) + '</h1><p class="muted">המסלול המלא פתוח לעוד ' + days + ' ימים.</p>';
     var doneSims = 0; for (var n0 = 1; n0 <= cfg.sims; n0++) if (res.some(function (x) { return x.kind === 'sim' && x.n === n0; })) doneSims++;
     if (run && !run.done && run.kind === 'sim') h += '<div class="note">סימולציה ' + run.n + ' עדיין פתוחה, והשעון ממשיך לרוץ. <button class="link" data-act="contRun" style="color:inherit;font-weight:700">חזרה לסימולציה</button></div>';
-    h += '<div class="card"><h2>הצעד הבא</h2>' + (doneSims < cfg.sims ? '<p>סימולציה ' + (doneSims + 1) + ' מתוך ' + cfg.sims + '. כדאי לפנות כשעה וחצי רצופות, כמו במבחן.</p><button class="btn block" data-sim="' + (doneSims + 1) + '">מתחילים את סימולציה ' + (doneSims + 1) + '</button>' : '<p>סיימתם את כל הסימולציות. ממשיכים לחזק את הפרקים החלשים בתרגול.</p>') + '</div>';
+    h += '<div class="card"><h2>הצעד הבא</h2>' + (doneSims < cfg.sims ? '<p>סימולציה ' + (doneSims + 1) + ' מתוך ' + cfg.sims + '. כדאי לפנות יותר משעתיים רצופות, כמו במבחן.</p><button class="btn block" data-sim="' + (doneSims + 1) + '">מתחילים את סימולציה ' + (doneSims + 1) + '</button>' : '<p>סיימתם את כל הסימולציות. ממשיכים לחזק את הפרקים החלשים בתרגול.</p>') + '</div>';
     h += '<div><h2>סימולציות מלאות</h2><div class="tiles">';
     for (var n = 1; n <= cfg.sims; n++) {
       var best = null; res.forEach(function (x) { if (x.kind === 'sim' && x.n === n && (!best || x.score > best.score)) best = x; });
-      h += '<button class="tile" data-sim="' + n + '"><b>סימולציה ' + n + '</b>' + (best ? '<span class="done">' + Math.round((best.score / best.total) * 100) + '% · ' + best.score + '/' + best.total + '</span>' : '<span>116 שאלות · כ-97 דקות</span>') + '</button>';
+      h += '<button class="tile" data-sim="' + n + '"><b>סימולציה ' + n + '</b>' + (best ? '<span class="done">' + Math.round((best.score / best.total) * 100) + '% · ' + best.score + '/' + best.total + '</span>' : '<span>' + simInfo() + '</span>') + '</button>';
     }
     h += '</div></div><div><h2>תרגול לפי סוג שאלות</h2><p class="muted" style="margin-bottom:10px">10 שאלות חדשות בכל פעם, עם הסבר מיד אחרי כל תשובה.</p><div class="tiles">';
     cfg.secs.forEach(function (s) {
@@ -233,14 +233,14 @@
       busy(btn, true);
       api('/api/sample').then(function (d) { newRun('sample', d.secs); ev('sample_start'); open('run'); }).catch(function (e) { busy(btn, false); app.insertAdjacentHTML('beforeend', '<p class="err">' + esc(e.message) + '</p>'); });
     },
-    startSec: function () { run.started[run.si] = true; run.deadline = Date.now() + run.secs[run.si].min * 60000; render(); },
+    startSec: function () { run.timeUp = false; run.started[run.si] = true; run.deadline = Date.now() + run.secs[run.si].min * 60000; render(); },
     check: function () { if (run.ans[run.si][run.qi] == null) return; if (!run.checked) { run.checked = true; ev('sample_check'); } run.shown[run.si + '-' + run.qi] = true; var y = window.scrollY; render(); window.scrollTo(0, y); },
     prev: function () { if (run.qi > 0) { run.qi--; render(); } },
     next: function () {
       var sec = run.secs[run.si];
       if (run.kind === 'practice' && !run.shown[run.si + '-' + run.qi]) { run.shown[run.si + '-' + run.qi] = true; return render(); }
       if (run.qi < sec.qs.length - 1) { run.qi++; return render(); }
-      if (run.kind === 'sim') { clearInterval(timerId); return endSection(); }
+      if (run.kind === 'sim') { clearInterval(timerId); run.timeUp = false; return endSection(); }
       if (run.si < run.secs.length - 1) { run.si++; run.qi = 0; return render(); }
       finish();
     },
@@ -248,7 +248,7 @@
     contRun: function () { open('run'); },
     showAll: function () { lastResult.showAll = true; render(); },
     closeResult: function () { close('result'); },
-    pay: function () { payErr = null; open('pay'); refreshOffer(); },
+    pay: function () { if (!cfg.sales) return; payErr = null; open('pay'); refreshOffer(); },
     closePay: function () { close('pay'); },
     resume: function () { open('resume'); },
     closeResume: function () { close('resume'); },
@@ -302,7 +302,7 @@
   }).then(function () {
     render();
     var h = location.hash;
-    if (h === '#pay' && !me) acts.pay(); else if (h === '#resume' && !me) acts.resume();
+    if (h === '#pay' && !me && cfg.sales) acts.pay(); else if (h === '#resume' && !me) acts.resume();
     if (h) try { history.replaceState(null, '', location.pathname); } catch (e) {}
   }).catch(function () { app.innerHTML = '<p class="err">לא הצלחנו לטעון את הדף. רעננו ונסו שוב.</p>'; });
 })();

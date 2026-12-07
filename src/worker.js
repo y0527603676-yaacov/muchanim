@@ -1,6 +1,6 @@
 // מוכנים: שרת. מבחן דוגמא חינמי, מסלול מלא בתשלום חד-פעמי, סימולציות, תרגול ומעקב התקדמות.
 import { generate, rng } from './gen.js';
-import { ANALOGIES, VOCAB } from './verbal.js';
+import { ANALOGY_BANK as ANALOGIES, VOCAB_BANK as VOCAB } from './verbal.js';
 
 const enc = new TextEncoder();
 const json = (body, status = 200, headers = {}) =>
@@ -14,13 +14,15 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem
 
 // הפרקים: מספר השאלות והזמן בסימולציה מלאה
 export const SECS = [
-  { id: 'analog', name: 'אנלוגיות מילוליות', n: 13, min: 8 },
-  { id: 'vocab', name: 'אוצר מילים', n: 13, min: 6 },
-  { id: 'series', name: 'סדרות חשבוניות', n: 20, min: 16 },
-  { id: 'math', name: 'שאלות חשבון', n: 20, min: 25 },
-  { id: 'fig', name: 'סדרות צורניות', n: 20, min: 15 },
-  { id: 'logic', name: 'שאלות היגיון', n: 15, min: 15 },
-  { id: 'tech', name: 'הבנה טכנית', n: 15, min: 12 },
+  { id: 'analog', name: 'אנלוגיות מילוליות', n: 15, min: 8 },
+  { id: 'vocab', name: 'אוצר מילים', n: 15, min: 6 },
+  { id: 'logic', name: 'שאלות היגיון', n: 16, min: 20 },
+  { id: 'series', name: 'סדרות חשבוניות', n: 20, min: 18 },
+  { id: 'math', name: 'שאלות חשבון', n: 20, min: 30 },
+  { id: 'chart', name: 'הסקה מתרשים', n: 12, min: 14 },
+  { id: 'fig', name: 'צורות: סדרות ומטריצות', n: 20, min: 16 },
+  { id: 'tech', name: 'הבנה טכנית', n: 12, min: 10 },
+  { id: 'speed', name: 'זריזות ודיוק', n: 30, min: 7 },
 ];
 const SIMS = 3, SAMPLE_PER_SEC = 2;
 const price = (env) => Number(env.PRICE) || 180;
@@ -37,6 +39,7 @@ async function offer(env, vid, ref) {
   const earned = count >= refNeed(env);
   return { base, price: base - (earned ? refOff(env) : 0) - (friend ? friendOff(env) : 0), count: Math.min(count, refNeed(env)), need: refNeed(env), off: refOff(env), friendOff: friendOff(env), earned, friend };
 }
+const salesOpen = (env) => String(env.SALES_OPEN || '0') === '1';
 const paymentsReady = (env) => /^https?:\/\/\S+$/.test((env.MAKE_WEBHOOK_URL || '').trim());
 
 function verbalQ(sec, item, r) {
@@ -126,7 +129,7 @@ async function openAccess(env, ctx, origin, orderId, status, ref) {
 const routes = {
   async 'GET /api/config'(req, env) {
     const me = await access(req, env);
-    return json({ price: price(env), accessDays: accessDays(env), sims: SIMS, demo: !paymentsReady(env), secs: SECS, me: me ? { name: me.name, expires: me.expires_at, ref: me.ref_code } : null });
+    return json({ price: price(env), accessDays: accessDays(env), sims: SIMS, sales: salesOpen(env), demo: !paymentsReady(env), secs: SECS, me: me ? { name: me.name, expires: me.expires_at, ref: me.ref_code } : null });
   },
   async 'GET /api/sample'() { return json({ secs: sampleTest() }, 200, { 'cache-control': 'public, max-age=3600' }); },
   async 'POST /api/event'(req, env, body, ip) {
@@ -146,6 +149,7 @@ const routes = {
   },
   async 'POST /api/checkout'(req, env, body, ip, me, ctx) {
     const name = String(body.name || '').trim().slice(0, 60), email = String(body.email || '').trim().toLowerCase(), phone = normPhone(body.phone);
+    if (!salesOpen(env)) return fail(503, 'sales_closed', 'המסלול המלא סגור כרגע לרכישה.');
     if (name.length < 2) return fail(400, 'bad_name', 'חסר שם מלא.', 'name');
     if (!validEmail(email)) return fail(400, 'bad_email', 'כתובת המייל לא תקינה. לשם נשלח קישור הגישה.', 'email');
     if (!phone) return fail(400, 'bad_phone', 'מספר הטלפון לא תקין.', 'phone');

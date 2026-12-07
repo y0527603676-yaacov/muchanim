@@ -1,6 +1,6 @@
 import { generate } from '../src/gen.js';
 let bad = 0, total = 0;
-for (const sec of ['series','math','fig','logic','tech']) for (const seed of ['sample','sim1','sim2','sim3','p1','p2','p3','p4']) {
+for (const sec of ['series','math','fig','logic','tech','speed','chart']) for (const seed of ['sample','sim1','sim2','sim3','p1','p2','p3','p4']) {
   const qs = generate(sec, 20, seed);
   if (qs.length < 15) { console.log('SHORT', sec, seed, qs.length); bad++; }
   for (const q of qs) { total++;
