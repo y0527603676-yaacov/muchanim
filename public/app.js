@@ -319,6 +319,10 @@
     return Promise.all([loadOffer(), c.me ? loadMe() : null]);
   }).then(function () {
     render();
+    // מי שהגיע מכפתור התחלה בדף הבית מתחיל את מבחן הדוגמא מיד, בלי מסך ביניים
+    var go = false; try { go = new URLSearchParams(location.search).get('go') === '1'; } catch (e) {}
+    try { if (!sessionStorage.getItem('to')) { sessionStorage.setItem('to', '1'); ev('test_open', go ? 'go' : ''); } } catch (e) {}
+    if (go && !me && !location.hash && !store.get('sampleScore')) acts.startSample();
     var h = location.hash;
     if (h === '#pay' && !me && cfg.sales) acts.pay(); else if (h === '#resume' && !me) acts.resume();
     if (h) try { history.replaceState(null, '', location.pathname); } catch (e) {}
