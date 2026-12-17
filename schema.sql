@@ -2,7 +2,8 @@ CREATE TABLE IF NOT EXISTS orders (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL, phone TEXT NOT NULL, amount REAL NOT NULL,
   status TEXT NOT NULL DEFAULT 'PENDING', return_key TEXT NOT NULL UNIQUE, token_hash TEXT, link_token TEXT,
   provider_ref TEXT, vid TEXT NOT NULL DEFAULT '', ref_by TEXT NOT NULL DEFAULT '', ref_code TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL, paid_at TEXT, expires_at TEXT
+  created_at TEXT NOT NULL, paid_at TEXT, expires_at TEXT,
+  utm_source TEXT NOT NULL DEFAULT '', utm_medium TEXT NOT NULL DEFAULT '', utm_campaign TEXT NOT NULL DEFAULT '', click TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS orders_token ON orders (token_hash);
 CREATE INDEX IF NOT EXISTS orders_email ON orders (email);

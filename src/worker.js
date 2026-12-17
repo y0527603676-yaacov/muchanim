@@ -120,6 +120,17 @@ const mailShell = (inner) => `<div dir="rtl" style="font-family:Arial,sans-serif
 <div style="font-size:22px;font-weight:bold">◎ מוכנים</div>${inner}<p style="color:#6b7391;font-size:13px;margin-top:24px">מוכנים · מבית Clearwise</p></div></div>`;
 
 // פתיחת המסלול אחרי תשלום: יוצרים קישור גישה אישי, קובעים תוקף ושולחים במייל
+// דיווח למערכת מנהל השיווק: מקור תנועה, סכום ומזהה הזמנה בלבד. בלי מידע אישי. כישלון בדיווח אינו משפיע על האתר או על התשלום.
+const AMM = 'https://amm-pilot.onrender.com/api/ingest/event';
+const srcClean = (v) => String(v || '').replace(/[^\w\u0590-\u05FF .\-]/g, '').slice(0, 80);
+const srcOf = (x) => ({ utm_source: srcClean(x && x.utm_source), utm_medium: srcClean(x && x.utm_medium), utm_campaign: srcClean(x && x.utm_campaign), click: ['gclid', 'fbclid'].includes(x && x.click) ? x.click : '' });
+function ammReport(env, ctx, data) {
+  try {
+    const secret = (env.AMM_INGEST_SECRET || '').trim();
+    if (!secret || !ctx) return;
+    ctx.waitUntil(fetch((env.AMM_URL || AMM).trim(), { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${secret}` }, body: JSON.stringify({ product: 'מוכנים', ...data }), signal: AbortSignal.timeout(10000) }).catch(() => {}));
+  } catch (e) {}
+}
 async function openAccess(env, ctx, origin, orderId, status, ref) {
   const o = await env.DB.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first();
   if (!o) return null;
@@ -129,6 +140,7 @@ async function openAccess(env, ctx, origin, orderId, status, ref) {
   if (!r.meta.changes) return null;
   await env.DB.prepare('UPDATE orders SET link_token = ? WHERE id = ?').bind(token, orderId).run();
   track(env, 'paid', o.vid, status);
+  if (status === 'PAID' && ref !== 'manual') ammReport(env, ctx, { kind: 'purchase', amount: String(o.amount), id: o.id, at: new Date().toISOString(), ...srcOf(o) }); // רק אחרי אישור גראו, ופעם אחת להזמנה
   const link = origin + '/a/' + token;
   const mail = sendMail(env, o.email, 'המסלול המלא שלך נפתח', mailShell(`<h2 style="margin:18px 0 8px">התשלום התקבל, המסלול המלא פתוח</h2>
 <p>שלום ${esc(o.name)},</p><p>סכום: ${o.amount} ש"ח · אסמכתה: ${esc(String(ref || o.id))} · תוקף הגישה: ${accessDays(env)} ימים.</p>
@@ -173,6 +185,9 @@ const routes = {
     await env.DB.prepare('INSERT INTO orders (id, name, email, phone, amount, return_key, vid, ref_by, ref_code, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, name, email, phone, amount, returnKey, String(body.vid || '').slice(0, 40), String(body.ref || '').slice(0, 12), uid('').slice(0, 8), new Date().toISOString()).run();
     track(env, 'checkout_open', body.vid);
+    const src = srcOf(body);
+    try { await env.DB.prepare('UPDATE orders SET utm_source = ?, utm_medium = ?, utm_campaign = ?, click = ? WHERE id = ?').bind(src.utm_source, src.utm_medium, src.utm_campaign, src.click, id).run(); } catch (e) { console.log('src save', String(e)); }
+    if (paymentsReady(env)) ammReport(env, ctx, { kind: 'checkout', amount: String(amount), id, ...src });
     if (!paymentsReady(env)) { // מצב הדגמה: התשלום עדיין לא מחובר, נפתחת גישה בלי חיוב
       await openAccess(env, ctx, origin, id, 'DEMO', 'demo');
       return json({ url: origin + '/paid/' + returnKey, demo: true });

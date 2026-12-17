@@ -296,6 +296,7 @@
     var f = e.target, btn = f.querySelector('button');
     if (f.id === 'payForm') {
       var d = { name: f.elements.name.value, email: f.elements.email.value, phone: f.elements.phone.value, terms: f.elements.terms.checked, vid: vid, ref: store.get('ref') || '' };
+      try { var ms = window.ammSrc ? window.ammSrc() : {}; d.utm_source = ms.utm_source || ''; d.utm_medium = ms.utm_medium || ''; d.utm_campaign = ms.utm_campaign || ''; d.click = ms.click || ''; } catch (e2) {}
       payErr = d; busy(btn, true);
       api('/api/checkout', d).then(function (r) { location.href = r.url; }).catch(function (er) { busy(btn, false); fieldErr(f, er.field, er.message); });
     } else if (f.id === 'resForm') {
