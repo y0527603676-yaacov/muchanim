@@ -23,7 +23,7 @@
 </div></main>
 <script>
 (function () {
-  var key = '', out = document.getElementById('out'), NAMES = { visit: 'כניסה לדף הבית', ref_open: 'הגיעו מקישור ששותף', sample_start: 'התחילו מבחן דוגמא', sample_check: 'השתמשו בכפתור "בדקו אותי"', sample_done: 'סיימו מבחן דוגמא', paywall_view: 'ראו את מסך התשלום', checkout_open: 'מילאו פרטים ועברו לתשלום', paid: 'שילמו', sim_start: 'התחילו סימולציה', sim_done: 'סיימו סימולציה', share_click: 'לחצו על שיתוף' };
+  var key = '', out = document.getElementById('out'), NAMES = { visit: 'כניסה לדף הבית', ref_open: 'הגיעו מקישור ששותף', sample_start: 'התחילו מבחן דוגמא', sample_check: 'השתמשו בכפתור "בדקו אותי"', sample_done: 'סיימו מבחן דוגמא', paywall_view: 'ראו את מסך התשלום', checkout_open: 'מילאו פרטים ועברו לתשלום', paid: 'שילמו', sim_start: 'התחילו סימולציה', sim_done: 'סיימו סימולציה', share_click: 'לחצו על שיתוף', offer_seen: 'ראו את שתי הדרכים (תשלום או שיתוף)', share_step: 'צעדי שיתוף', free_sim_open: 'פתחו את סימולציה 1 בחינם', free_full_open: 'פתחו את כל המסלול בחינם', parent_open: 'הורים שפתחו את קישור התוצאה' };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
   function call(extra) { return fetch('/api/admin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.assign({ key: key }, extra || {})) }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.message || 'שגיאה'); return j; }); }); }
   function load() {
@@ -32,6 +32,9 @@
       var by = {}; d.events.forEach(function (e) { by[e.name] = e; });
       var h = '<div class="card"><h2>מצב החיבורים</h2><p>תשלומים: <b>' + (d.paymentsReady ? 'מחוברים' : 'מצב הדגמה, אין חיוב') + '</b> · מיילים: <b>' + (d.mailReady ? 'מחוברים' : 'לא מחוברים') + '</b> <button class="btn small ghost" id="tm">מייל בדיקה</button></p>' +
         '<p>הזמנות שנפתחו: <b>' + d.sums.opened + '</b> · שולמו: <b>' + (d.sums.paid || 0) + '</b> · הדגמה: <b>' + (d.sums.demo || 0) + '</b> · הכנסה: <b>' + d.sums.income + ' ש"ח</b> · רוכשים שהגיעו משיתוף: <b>' + (d.sums.via_ref || 0) + '</b></p></div>';
+      var sx = d.share || { perRef: [] };
+      h += '<div class="card"><h2>שיתוף תמורת גישה</h2><p>התחילו לשתף: <b>' + (sx.sharers || 0) + '</b> · פתחו את סימולציה 1 בחינם: <b>' + (sx.free_sim || 0) + '</b> · פתחו את כל המסלול בחינם: <b>' + (sx.free_full || 0) + ' מתוך תקרה של ' + sx.cap + '</b> · שילמו: <b>' + (d.sums.paid || 0) + '</b></p>' +
+        (sx.perRef.length ? '<table class="adm"><tr><th>קוד המשתפת</th><th>חברות שנכנסו מהקישור</th></tr>' + sx.perRef.map(function (x) { return '<tr><td dir="ltr">' + esc(x.code) + '</td><td>' + x.friends + '</td></tr>'; }).join('') + '</table>' : '<p class="muted">עוד אף חברה לא נכנסה מקישור אישי.</p>') + '</div>';
       h += '<div class="card"><h2>המסלול לתשלום, 30 הימים האחרונים</h2><table class="adm"><tr><th>שלב</th><th>אנשים</th><th>פעמים</th></tr>';
       Object.keys(NAMES).forEach(function (k) { var e = by[k] || { people: 0, n: 0 }; h += '<tr><td>' + NAMES[k] + '</td><td>' + e.people + '</td><td>' + e.n + '</td></tr>'; });
       h += '</table></div><div class="card"><h2>הזמנות</h2><div style="overflow-x:auto"><table class="adm"><tr><th>תאריך</th><th>שם</th><th>מייל</th><th>טלפון</th><th>סכום</th><th>מצב</th><th></th></tr>';

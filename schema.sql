@@ -18,3 +18,6 @@ CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, ts INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS attempts_key ON attempts (key, ts);
 CREATE TABLE IF NOT EXISTS refs (code TEXT NOT NULL, friend_vid TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (code, friend_vid));
 CREATE INDEX IF NOT EXISTS events_done ON events (name, vid);
+CREATE TABLE IF NOT EXISTS shares (vid TEXT PRIMARY KEY, code TEXT NOT NULL, steps INTEGER NOT NULL DEFAULT 0, sim_at TEXT, full_at TEXT, email TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS shares_code ON shares (code);
+CREATE TABLE IF NOT EXISTS ref_opens (code TEXT NOT NULL, friend_vid TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (code, friend_vid));

@@ -176,3 +176,23 @@ table.adm th, table.adm td { border-bottom: 1px solid var(--line); padding: 7px 
 @media (max-width: 420px) { .secrow { grid-template-columns: 7.5em 1fr 3em; } .qbig { font-size: 21px; } .opts.figs { gap: 6px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 .demo [hidden] { display: none !important; }
+
+/* שיתוף תמורת גישה */
+.bigbar { position: relative; height: 34px; background: #eceff7; border-radius: 99px; overflow: hidden; margin: 16px 0 8px; }
+.bigbar i { position: absolute; inset-block: 0; inset-inline-start: 0; background: linear-gradient(90deg, #f2b632, var(--accent)); border-radius: 99px; transition: width .7s cubic-bezier(.2, .9, .3, 1.2); min-width: 0; }
+[dir="rtl"] .bigbar i { background: linear-gradient(270deg, #f2b632, var(--accent)); }
+.bigbar b { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800; font-size: 16px; color: var(--ink); }
+.bigbar.bump { animation: bump .5s; }
+@keyframes bump { 40% { transform: scale(1.04); } }
+.or { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--muted); font-weight: 700; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.win { border-style: solid; }
+.tile.locked { opacity: .62; }
+.more { margin-top: 14px; }
+.more summary { cursor: pointer; color: var(--muted); font-size: 15px; text-decoration: underline; }
+.flash { animation: flash 1.2s; }
+@keyframes flash { 30% { box-shadow: 0 0 0 4px rgba(228, 87, 46, .35); } }
+.confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 60; }
+.confetti i { position: absolute; top: -16px; width: 9px; height: 14px; border-radius: 2px; opacity: .95; animation: fall linear forwards; }
+@keyframes fall { to { transform: translateY(105vh) rotate(720deg); } }
+@media (prefers-reduced-motion: reduce) { .bigbar i { transition: none; } .bigbar.bump, .flash { animation: none; } }

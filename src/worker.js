@@ -45,6 +45,36 @@ async function offer(env, vid, ref) {
   const earned = count >= refNeed(env);
   return { base, price: base - (earned ? refOff(env) : 0) - (friend ? friendOff(env) : 0), count: Math.min(count, refNeed(env)), need: refNeed(env), off: refOff(env), friendOff: friendOff(env), earned, friend };
 }
+// ---- שיתוף תמורת גישה ----
+// שלב ראשון: ארבע לחיצות שיתוף פותחות את סימולציה 1 במכשיר. שלב שני: ארבע חברות שפתחו את הקישור האישי ממכשיר אחר פותחות את כל המסלול.
+const SHARE_NEED = 4, FRIEND_NEED = 4;
+const isVid = (v) => /^[0-9a-f]{16,40}$/.test(v);
+const freeCap = (env) => { const n = parseInt(env.FREE_CAP, 10); return Number.isFinite(n) && n >= 0 ? n : 30; };
+async function shareState(env, vid) {
+  const code = vid.slice(0, 8), now = Date.now();
+  const [row, fr, used] = await Promise.all([
+    env.DB.prepare('SELECT steps, sim_at, full_at FROM shares WHERE vid = ?').bind(vid).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM ref_opens WHERE code = ?').bind(code).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM shares WHERE full_at IS NOT NULL').first(),
+  ]);
+  let fullAt = row && row.full_at;
+  if (!fullAt && fr.n >= FRIEND_NEED && used.n < freeCap(env)) { // החברה הרביעית נכנסה: כל המסלול נפתח לבד, כל עוד תקרת הניסוי לא התמלאה
+    fullAt = new Date(now).toISOString();
+    await env.DB.prepare('INSERT INTO shares (vid, code, steps, full_at, created_at) VALUES (?, ?, 0, ?, ?) ON CONFLICT(vid) DO UPDATE SET full_at = excluded.full_at').bind(vid, code, fullAt, fullAt).run();
+    track(env, 'free_full_open', vid, fr.n);
+  }
+  const expires = fullAt ? new Date(Date.parse(fullAt) + accessDays(env) * 864e5).toISOString() : null, full = !!fullAt && Date.parse(expires) > now;
+  return { steps: Math.min(row ? row.steps : 0, SHARE_NEED), need: SHARE_NEED, sim: !!(row && row.sim_at), full, friends: Math.min(fr.n, FRIEND_NEED), friendNeed: FRIEND_NEED, capOpen: full || (!fullAt && used.n < freeCap(env)), expires: full ? expires : null };
+}
+// גישה חינמית לפי מזהה המכשיר, בלי תשלום ובלי מייל
+async function freeAccess(req, env) {
+  const vid = req.headers.get('x-vid') || '';
+  if (!isVid(vid)) return null;
+  const st = await shareState(env, vid);
+  if (!st.sim && !st.full) return null;
+  return { free: st.full ? 'full' : 'sim', id: 'f:' + vid, vid, name: '', expires_at: st.expires, ref_code: vid.slice(0, 8) };
+}
+const LOCKED = () => fail(403, 'locked', 'החלק הזה נפתח כש-4 חברות נכנסות מהקישור שלך, או ברכישת המסלול המלא.');
 const salesOpen = (env) => String(env.SALES_OPEN || '0') === '1';
 const paymentsReady = (env) => /^https?:\/\/\S+$/.test((env.MAKE_WEBHOOK_URL || '').trim());
 
@@ -160,13 +190,49 @@ const routes = {
   async 'GET /api/sample'() { return json({ secs: sampleTest() }, 200, { 'cache-control': 'public, max-age=3600' }); },
   async 'POST /api/event'(req, env, body, ip) {
     const name = String(body.name || '');
-    if (!['visit', 'sample_start', 'sample_check', 'sample_done', 'paywall_view', 'checkout_open', 'share_click', 'ref_open', 'cta_click', 'demo_answer', 'test_open'].includes(name)) return json({ ok: false });
+    if (!['visit', 'sample_start', 'sample_check', 'sample_done', 'paywall_view', 'checkout_open', 'share_click', 'ref_open', 'cta_click', 'demo_answer', 'test_open', 'offer_seen', 'parent_open'].includes(name)) return json({ ok: false });
     if (await limited(env, 'ev:' + ip, 120, 3600)) return json({ ok: true });
     await track(env, name, body.vid, body.extra);
     // חבר שסיים מבחן דוגמא דרך קישור אישי נספר פעם אחת לבעל הקישור
     const ref = String(body.ref || ''), vid = String(body.vid || '');
     if (name === 'sample_done' && isCode(ref) && vid.length >= 16 && ref !== vid.slice(0, 8) && !(await limited(env, 'ref:' + ip, 10, 86400)))
       await env.DB.prepare('INSERT OR IGNORE INTO refs (code, friend_vid, ts) VALUES (?, ?, ?)').bind(ref, vid.slice(0, 40), Date.now()).run();
+    // חברה שפתחה קישור אישי ממכשיר אחר נספרת פעם אחת לבעלת הקישור (עד 10 ספירות ביום מאותה רשת)
+    const code = name === 'ref_open' ? (isCode(String(body.extra || '')) ? String(body.extra) : ref) : '';
+    if (isCode(code) && isVid(vid) && code !== vid.slice(0, 8) && !(await env.DB.prepare('SELECT 1 AS x FROM ref_opens WHERE code = ? AND friend_vid = ?').bind(code, vid).first()) && !(await limited(env, 'ro:' + ip, 10, 86400)))
+      await env.DB.prepare('INSERT OR IGNORE INTO ref_opens (code, friend_vid, ts) VALUES (?, ?, ?)').bind(code, vid, Date.now()).run();
+    return json({ ok: true });
+  },
+  async 'GET /api/share'(req, env) {
+    const vid = new URL(req.url).searchParams.get('vid') || '';
+    if (!isVid(vid)) return json({ steps: 0, need: SHARE_NEED, sim: false, full: false, friends: 0, friendNeed: FRIEND_NEED, capOpen: true, expires: null });
+    return json(await shareState(env, vid));
+  },
+  // כל לחיצה על כפתור שיתוף היא צעד אחד. הספירה נשמרת בשרת לפי מזהה המכשיר, ולכן רענון אינו מאפס אותה.
+  async 'POST /api/share/step'(req, env, body, ip) {
+    const vid = String(body.vid || '');
+    if (!isVid(vid)) return fail(400, 'bad_vid', 'משהו השתבש. רעננו את הדף ונסו שוב.');
+    if (await limited(env, 'sh:' + ip, 60, 3600)) return json(await shareState(env, vid));
+    const now = new Date().toISOString();
+    await env.DB.prepare('INSERT INTO shares (vid, code, steps, created_at) VALUES (?, ?, 0, ?) ON CONFLICT(vid) DO NOTHING').bind(vid, vid.slice(0, 8), now).run();
+    const r = await env.DB.prepare('UPDATE shares SET steps = steps + 1 WHERE vid = ? AND steps < ? RETURNING steps').bind(vid, SHARE_NEED).first();
+    if (r) {
+      await track(env, 'share_step', vid, r.steps);
+      if (r.steps >= SHARE_NEED) { await env.DB.prepare('UPDATE shares SET sim_at = ? WHERE vid = ? AND sim_at IS NULL').bind(now, vid).run(); await track(env, 'free_sim_open', vid); }
+    }
+    return json(await shareState(env, vid));
+  },
+  // רשות בלבד: מייל עם קישור שפותח את אותה גישה חינמית במכשיר נוסף
+  async 'POST /api/share/mail'(req, env, body, ip, me, ctx) {
+    const vid = String(body.vid || ''), email = String(body.email || '').trim().toLowerCase();
+    if (!isVid(vid)) return fail(400, 'bad_vid', 'משהו השתבש. רעננו את הדף ונסו שוב.');
+    if (!validEmail(email)) return fail(400, 'bad_email', 'כתובת המייל לא תקינה.', 'email');
+    if (await limited(env, 'shm:' + ip, 4, 3600)) return fail(429, 'rate_limited', 'יותר מדי ניסיונות. נסו שוב בעוד שעה.');
+    const st = await shareState(env, vid);
+    if (!st.sim && !st.full) return fail(403, 'locked', 'עוד אין גישה חינמית במכשיר הזה.');
+    await env.DB.prepare('UPDATE shares SET email = ? WHERE vid = ?').bind(email, vid).run();
+    const link = new URL(req.url).origin + '/test#d=' + vid;
+    ctx.waitUntil(sendMail(env, email, 'הקישור שלך למוכנים, לפתיחה במכשיר נוסף', mailShell(`<h2 style="margin:18px 0 8px">הגישה שלך, גם במכשיר אחר</h2><p>פתחי את הקישור במכשיר שבו את רוצה להמשיך:</p><p><a href="${link}" style="display:inline-block;background:#e4572e;color:#fff;padding:12px 22px;border-radius:10px;text-decoration:none;font-weight:bold">פתיחה במכשיר הזה</a></p><p style="font-size:13px;color:#6b7391">זה קישור אישי. לא כדאי להעביר אותו הלאה.</p>`)));
     return json({ ok: true });
   },
   async 'GET /api/offer'(req, env) {
@@ -223,17 +289,19 @@ const routes = {
   },
   async 'GET /api/me'(req, env, body, ip, me) {
     const res = await env.DB.prepare('SELECT kind, n, sec, score, total, by_sec, created_at FROM results WHERE order_id = ? ORDER BY created_at DESC LIMIT 60').bind(me.id).all();
-    return json({ name: me.name, expires: me.expires_at, ref: me.ref_code, results: res.results.map((x) => ({ ...x, by_sec: JSON.parse(x.by_sec || '{}') })) });
+    return json({ name: me.name, expires: me.expires_at, ref: me.ref_code, free: me.free || '', results: res.results.map((x) => ({ ...x, by_sec: JSON.parse(x.by_sec || '{}') })) });
   },
   async 'GET /api/sim'(req, env, body, ip, me) {
     const n = Number(new URL(req.url).searchParams.get('n'));
     if (!(n >= 1 && n <= SIMS)) return fail(400, 'bad_n', 'סימולציה לא קיימת.');
+    if (me.free === 'sim' && n !== 1) return LOCKED();
     track(env, 'sim_start', me.id, n);
     return json({ n, secs: simTest(n) });
   },
   async 'GET /api/practice'(req, env, body, ip, me) {
     const sec = new URL(req.url).searchParams.get('sec'), s = SECS.find((x) => x.id === sec);
     if (!s) return fail(400, 'bad_sec', 'פרק לא קיים.');
+    if (me.free === 'sim') return LOCKED();
     return json({ secs: [{ id: s.id, name: s.name, qs: sectionQs(sec, sec === 'str' ? 20 : sec === 'eng' || sec === 'read' ? 6 : 10, 'p' + crypto.randomUUID(), null) }] });
   },
   async 'POST /api/result'(req, env, body, ip, me) {
@@ -255,12 +323,14 @@ const routes = {
     if (body.action === 'open' && body.id) { const t = await openAccess(env, ctx, origin, String(body.id), 'PAID', 'manual'); return json({ ok: !!t }); }
     if (body.action === 'testmail') return json(await sendMail(env, (env.ADMIN_EMAIL || '').trim(), 'מייל בדיקה ממוכנים', mailShell('<p>המיילים עובדים.</p>')));
     const since = Date.now() - 30 * 864e5;
-    const [ev, orders, sums] = await Promise.all([
+    const [ev, orders, sums, shr, perRef] = await Promise.all([
       env.DB.prepare('SELECT name, COUNT(DISTINCT vid) AS people, COUNT(*) AS n FROM events WHERE ts > ? GROUP BY name').bind(since).all(),
       env.DB.prepare('SELECT id, name, email, phone, amount, status, ref_by, created_at, paid_at, expires_at FROM orders ORDER BY created_at DESC LIMIT 100').all(),
       env.DB.prepare("SELECT COUNT(*) AS opened, SUM(status = 'PAID') AS paid, SUM(status = 'DEMO') AS demo, COALESCE(SUM(CASE WHEN status = 'PAID' THEN amount END), 0) AS income, SUM(status IN ('PAID','DEMO') AND ref_by != '') AS via_ref FROM orders").first(),
+      env.DB.prepare('SELECT COALESCE(SUM(steps > 0), 0) AS sharers, COALESCE(SUM(sim_at IS NOT NULL), 0) AS free_sim, COALESCE(SUM(full_at IS NOT NULL), 0) AS free_full FROM shares').first(),
+      env.DB.prepare('SELECT code, COUNT(*) AS friends FROM ref_opens GROUP BY code ORDER BY friends DESC, code LIMIT 50').all(),
     ]);
-    return json({ events: ev.results, orders: orders.results, sums, price: price(env), paymentsReady: paymentsReady(env), mailReady: !!(env.RESEND_API_KEY || '').trim() });
+    return json({ events: ev.results, orders: orders.results, sums, share: { ...shr, cap: freeCap(env), perRef: perRef.results }, price: price(env), paymentsReady: paymentsReady(env), mailReady: !!(env.RESEND_API_KEY || '').trim() });
   },
 };
 
@@ -303,7 +373,7 @@ async function linkPage(env, url) {
   return page('נכנסים למסלול', 'רגע אחד.', '/test#home', 'כניסה', 1, { 'set-cookie': setCookie(token, 120 * 86400) });
 }
 
-const PUBLIC = new Set(['GET /api/config', 'GET /api/offer', 'GET /api/sample', 'POST /api/event', 'POST /api/checkout', 'POST /api/resume', 'POST /api/logout', 'POST /api/admin']);
+const PUBLIC = new Set(['GET /api/config', 'GET /api/offer', 'GET /api/sample', 'POST /api/event', 'POST /api/checkout', 'POST /api/resume', 'POST /api/logout', 'POST /api/admin', 'GET /api/share', 'POST /api/share/step', 'POST /api/share/mail']);
 
 export default {
   async fetch(req, env, ctx) {
@@ -325,7 +395,7 @@ export default {
       if (req.method === 'POST') { const t = await req.text(); if (t.length > 20000) return fail(413, 'too_large', 'הבקשה גדולה מדי.'); body = t ? JSON.parse(t) : {}; }
       const ip = req.headers.get('cf-connecting-ip') || 'local';
       let me = null;
-      if (!PUBLIC.has(key)) { me = await access(req, env); if (!me) return fail(401, 'no_access', 'התוכן הזה שייך למסלול המלא.'); }
+      if (!PUBLIC.has(key)) { me = (await access(req, env)) || (await freeAccess(req, env)); if (!me) return fail(401, 'no_access', 'התוכן הזה שייך למסלול המלא.'); }
       return await handler(req, env, body, ip, me, ctx);
     } catch (e) { console.log('api error', key, (e && e.stack) || e); return fail(500, 'unavailable', 'משהו השתבש. נסו שוב בעוד רגע.'); }
   },
